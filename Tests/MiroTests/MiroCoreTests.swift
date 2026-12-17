@@ -3,15 +3,20 @@ import XCTest
 
 final class MiroCoreTests: XCTestCase {
 
-    // MARK: - 多语种识别与防撞车测试
+    // MARK: - 全球常用多语种识别与防撞车测试
 
-    func testLanguageDetectionAcrossScripts() {
+    func testLanguageDetectionAcrossCommonLanguages() {
         XCTAssertEqual(LanguageDetector.detectLanguage(for: "声波图标"), .zhCN)
         XCTAssertEqual(LanguageDetector.detectLanguage(for: "Serendipity"), .en)
         XCTAssertEqual(LanguageDetector.detectLanguage(for: "こんにちは世界"), .ja)
         XCTAssertEqual(LanguageDetector.detectLanguage(for: "안녕하세요 반갑습니다"), .ko)
         XCTAssertEqual(LanguageDetector.detectLanguage(for: "Bonjour tout le monde, comment allez-vous aujourd'hui ?"), .fr)
         XCTAssertEqual(LanguageDetector.detectLanguage(for: "Guten Morgen, wie geht es Ihnen heute?"), .de)
+        XCTAssertEqual(LanguageDetector.detectLanguage(for: "Hola, ¿cómo estás hoy? Me alegro mucho de verte."), .es)
+        XCTAssertEqual(LanguageDetector.detectLanguage(for: "Olá, tudo bem com você hoje? Obrigado pela ajuda."), .pt)
+        XCTAssertEqual(LanguageDetector.detectLanguage(for: "Привет, как твои дела сегодня?"), .ru)
+        XCTAssertEqual(LanguageDetector.detectLanguage(for: "Buongiorno, come stai oggi? Grazie mille per tutto."), .it)
+        XCTAssertEqual(LanguageDetector.detectLanguage(for: "مرحبا بكم في عالم التصميم الحديث"), .ar)
     }
 
     func testMixedChineseEnglishTechnicalTextDetectsAsChinese() {
@@ -19,21 +24,59 @@ final class MiroCoreTests: XCTestCase {
         XCTAssertEqual(LanguageDetector.detectLanguage(for: text), .zhCN)
     }
 
-    func testSameLanguageCollisionAvoidance() {
-        // 目标停留在中文，新输入中文时必须自动避让为英文
-        let pairZh = LanguageDetector.resolveLanguagePair(for: "声波图标", preferredSource: .auto, preferredTarget: .zhCN)
+    func testSystemPreferredTargetLanguageMapping() {
+        XCTAssertEqual(TargetLanguage.systemPreferred(from: ["zh-Hans-CN"]), .zhCN)
+        XCTAssertEqual(TargetLanguage.systemPreferred(from: ["zh-Hant-TW"]), .zhTW)
+        XCTAssertEqual(TargetLanguage.systemPreferred(from: ["en-US"]), .en)
+        XCTAssertEqual(TargetLanguage.systemPreferred(from: ["ja-JP"]), .ja)
+        XCTAssertEqual(TargetLanguage.systemPreferred(from: ["ko-KR"]), .ko)
+        XCTAssertEqual(TargetLanguage.systemPreferred(from: ["es-ES"]), .es)
+        XCTAssertEqual(TargetLanguage.systemPreferred(from: ["fr-FR"]), .fr)
+        XCTAssertEqual(TargetLanguage.systemPreferred(from: ["de-DE"]), .de)
+    }
+
+    func testSameLanguageCollisionAvoidanceWithSystemLanguage() {
+        // 中文系统：目标为中文，输入中文时自动避让为英文
+        let pairZh = LanguageDetector.resolveLanguagePair(
+            for: "声波图标",
+            preferredSource: .auto,
+            preferredTarget: .zhCN,
+            systemLanguage: .zhCN
+        )
         XCTAssertEqual(pairZh.source, .zhCN)
         XCTAssertEqual(pairZh.target, .en)
 
-        // 目标停留在英文，新输入英文时必须自动避让为中文
-        let pairEn = LanguageDetector.resolveLanguagePair(for: "Liquid Glass", preferredSource: .auto, preferredTarget: .en)
+        // 中文系统：目标为英文，输入英文时自动避让为系统语言（中文）
+        let pairEn = LanguageDetector.resolveLanguagePair(
+            for: "Liquid Glass",
+            preferredSource: .auto,
+            preferredTarget: .en,
+            systemLanguage: .zhCN
+        )
         XCTAssertEqual(pairEn.source, .en)
         XCTAssertEqual(pairEn.target, .zhCN)
 
-        // 目标停留在日语，输入日文时自动避让为中文
-        let pairJa = LanguageDetector.resolveLanguagePair(for: "おはようございます", preferredSource: .auto, preferredTarget: .ja)
+        // 日文系统：目标为日语，输入日文时自动避让为英文
+        let pairJa = LanguageDetector.resolveLanguagePair(
+            for: "おはようございます",
+            preferredSource: .auto,
+            preferredTarget: .ja,
+            systemLanguage: .ja
+        )
         XCTAssertEqual(pairJa.source, .ja)
-        XCTAssertEqual(pairJa.target, .zhCN)
+        XCTAssertEqual(pairJa.target, .en)
+    }
+
+    // MARK: - 统一词性缩写规范测试
+
+    func testPartOfSpeechAbbreviationNormalization() {
+        XCTAssertEqual(PartOfSpeechNormalizer.normalize("感叹词"), "int.")
+        XCTAssertEqual(PartOfSpeechNormalizer.normalize("interjection"), "int.")
+        XCTAssertEqual(PartOfSpeechNormalizer.normalize("名词"), "n.")
+        XCTAssertEqual(PartOfSpeechNormalizer.normalize("動詞"), "v.")
+        XCTAssertEqual(PartOfSpeechNormalizer.normalize("adjective"), "adj.")
+        XCTAssertEqual(PartOfSpeechNormalizer.normalize("부사"), "adv.")
+        XCTAssertEqual(PartOfSpeechNormalizer.normalize("phrase"), "phr.")
     }
 
     // MARK: - 长文本 UTF-8 语义分块器测试
@@ -57,16 +100,19 @@ final class MiroCoreTests: XCTestCase {
 
     // MARK: - AI 结构化输出清洗与词性解析测试
 
-    func testStructuredWordOutputNormalizesChinesePartOfSpeech() {
+    func testStructuredWordOutputNormalizesMultilingualPartOfSpeech() {
         let raw = """
-        机缘巧合
-        名词：意外发现美好事物的运气；意外之喜；机缘巧合
+        你好
+        感叹词：你好！；喂！
+        n.: 问候；打招呼
         """
         let parsed = OpenAICompatibleService.parseStructuredOutput(raw, isWordLike: true)
-        XCTAssertEqual(parsed.primaryText, "机缘巧合")
-        XCTAssertEqual(parsed.entries.count, 1)
-        XCTAssertEqual(parsed.entries.first?.partOfSpeech, "n.")
-        XCTAssertEqual(parsed.entries.first?.meanings, ["意外发现美好事物的运气", "意外之喜", "机缘巧合"])
+        XCTAssertEqual(parsed.primaryText, "你好")
+        XCTAssertEqual(parsed.entries.count, 2)
+        XCTAssertEqual(parsed.entries[0].partOfSpeech, "int.")
+        XCTAssertEqual(parsed.entries[0].meanings, ["你好！", "喂！"])
+        XCTAssertEqual(parsed.entries[1].partOfSpeech, "n.")
+        XCTAssertEqual(parsed.entries[1].meanings, ["问候", "打招呼"])
     }
 
     func testStructuredSentenceStripsMarkdownFence() {

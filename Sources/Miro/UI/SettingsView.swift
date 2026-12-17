@@ -15,9 +15,9 @@ struct SettingsView: View {
     @Namespace private var navNS
 
     enum SettingsTab: String, CaseIterable, Identifiable {
-        case engines = "引擎矩阵"
-        case gestures = "快捷键与取词"
-        case prism = "棱镜外观"
+        case engines
+        case gestures
+        case prism
 
         var id: String { rawValue }
         var icon: String {
@@ -25,6 +25,15 @@ struct SettingsView: View {
             case .engines: return "cpu"
             case .gestures: return "command"
             case .prism: return "sparkles"
+            }
+        }
+
+        @MainActor
+        var localizedTitle: String {
+            switch self {
+            case .engines: return L10n.t(.tabEngines)
+            case .gestures: return L10n.t(.tabShortcuts)
+            case .prism: return L10n.t(.tabAppearance)
             }
         }
     }
@@ -162,7 +171,7 @@ struct SettingsView: View {
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(active ? theme.primaryColor : .secondary)
                                     .frame(width: 18)
-                                Text(tab.rawValue)
+                                Text(tab.localizedTitle)
                                     .font(.system(size: 13, weight: active ? .semibold : .medium))
                                     .foregroundStyle(active ? .primary : .secondary)
                                 Spacer()
@@ -187,7 +196,7 @@ struct SettingsView: View {
             Spacer()
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("当前活跃引擎")
+                Text(L10n.t(.activeEngineLabel))
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.tertiary)
                 HStack(spacing: 6) {
@@ -214,7 +223,7 @@ struct SettingsView: View {
 
     private var enginesStudioView: some View {
         VStack(alignment: .leading, spacing: 20) {
-            pageHeading(title: "引擎矩阵", subtitle: "默认免费翻译开箱即用，也可随时切换第三方流式大模型")
+            pageHeading(title: L10n.t(.enginesTitle), subtitle: L10n.t(.enginesSubtitle))
 
             let isFreeActive = settings.selectedEngine == .free
             VStack(alignment: .leading, spacing: 14) {
@@ -238,13 +247,13 @@ struct SettingsView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text("默认免费翻译")
+                            Text(L10n.t(.defaultFreeTitle))
                                 .font(.system(size: 14.5, weight: .semibold))
                             if isFreeActive {
                                 activeBadge
                             }
                         }
-                        Text("自动识别语言 · 中英智能互译 · 单词词性标签")
+                        Text(L10n.t(.defaultFreeSubtitle))
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     }
@@ -252,16 +261,16 @@ struct SettingsView: View {
                     Spacer()
 
                     if !isFreeActive {
-                        Button("启用") {
+                        Button(L10n.t(.enableAction)) {
                             settings.selectedEngine = .free
                         }
                         .buttonStyle(LucidButtonStyle(variant: .accent(theme), compact: true))
                     }
                 }
 
-                Picker("线路偏好", selection: $settings.freeProvider) {
+                Picker(L10n.t(.routePreference), selection: $settings.freeProvider) {
                     ForEach(FreeProviderPreference.allCases) { pref in
-                        Text(pref.displayName).tag(pref)
+                        Text(pref.localizedName).tag(pref)
                     }
                 }
                 .pickerStyle(.menu)
@@ -272,14 +281,14 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("第三方 AI 模型")
+                    Text(L10n.t(.thirdPartyModels))
                         .font(.system(size: 13.5, weight: .semibold))
                     Spacer()
                     Button {
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                             isCreatingNewModel = true
                             editingModel = CustomModelConfig(
-                                name: "自定义模型",
+                                name: "Custom Model",
                                 baseURL: "https://api.openai.com/v1",
                                 apiKey: "",
                                 model: "gpt-4o-mini",
@@ -287,7 +296,7 @@ struct SettingsView: View {
                             )
                         }
                     } label: {
-                        Label("新建模型", systemImage: "plus")
+                        Label(L10n.t(.newModel), systemImage: "plus")
                             .font(.system(size: 11.5, weight: .semibold))
                             .padding(.horizontal, 11)
                             .frame(height: 27)
@@ -330,10 +339,10 @@ struct SettingsView: View {
 
                 if settings.customModels.isEmpty {
                     VStack(spacing: 6) {
-                        Text("点击上方任一预设，填入 API Key 即可开启流式意译")
+                        Text(L10n.t(.emptyModelsLine1))
                             .font(.system(size: 12.5))
                             .foregroundStyle(.secondary)
-                        Text("也支持在悬浮窗底部一键在「免费翻译」与「AI 模型」间切换对比")
+                        Text(L10n.t(.emptyModelsLine2))
                             .font(.system(size: 11))
                             .foregroundStyle(.tertiary)
                     }
@@ -390,13 +399,13 @@ struct SettingsView: View {
             }
 
             HStack(spacing: 6) {
-                Button(isActive ? "使用中" : "启用") {
+                Button(isActive ? L10n.t(.inUse) : L10n.t(.enableAction)) {
                     settings.selectedEngine = .custom(model.id)
                 }
                 .buttonStyle(LucidButtonStyle(variant: isActive ? .subtle : .accent(theme), compact: true))
                 .disabled(isActive)
 
-                Button("编辑") {
+                Button(L10n.t(.editAction)) {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                         isCreatingNewModel = false
                         editingModel = model
@@ -416,9 +425,9 @@ struct SettingsView: View {
     private var gesturesStudioView: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .bottom) {
-                pageHeading(title: "快捷键与取词", subtitle: "点击右侧键帽即可录制自定义组合键，修改后立即生效")
+                pageHeading(title: L10n.t(.shortcutsTitle), subtitle: L10n.t(.shortcutsSubtitle))
                 Spacer()
-                Button("恢复默认") {
+                Button(L10n.t(.resetDefaults)) {
                     settings.resetHotKeysToDefault()
                 }
                 .buttonStyle(LucidButtonStyle(variant: .subtle, compact: true))
@@ -428,9 +437,9 @@ struct SettingsView: View {
             VStack(spacing: 12) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("快速唤出 / 隐藏查词面板")
+                        Text(L10n.t(.shortcutToggleTitle))
                             .font(.system(size: 13, weight: .semibold))
-                        Text("唤出后自动聚焦输入框，直接打字回车即译")
+                        Text(L10n.t(.shortcutToggleDesc))
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     }
@@ -447,9 +456,9 @@ struct SettingsView: View {
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("划词快速翻译")
+                        Text(L10n.t(.shortcutSelectionTitle))
                             .font(.system(size: 13, weight: .semibold))
-                        Text("选中文本后按下即无痕复制并弹出译文，自动还原原剪贴板")
+                        Text(L10n.t(.shortcutSelectionDesc))
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     }
@@ -482,9 +491,9 @@ struct SettingsView: View {
             VStack(spacing: 12) {
                 Toggle(isOn: $settings.selectionOrbEnabled) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("划词后显示悬浮棱镜光珠")
+                        Text(L10n.t(.orbEnableTitle))
                             .font(.system(size: 13, weight: .semibold))
-                        Text("在网页或文档中拖选、双击选词后，光标旁浮现一枚微型触发珠，也可在菜单栏随时开关")
+                        Text(L10n.t(.orbEnableDesc))
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     }
@@ -495,9 +504,9 @@ struct SettingsView: View {
                     Divider().opacity(0.22)
                     Toggle(isOn: $settings.selectionOrbHoverTrigger) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("鼠标移到光珠上自动复制并翻译")
+                            Text(L10n.t(.orbHoverTitle))
                                 .font(.system(size: 13, weight: .semibold))
-                            Text("无需点击，光标轻触悬浮光珠即刻自动无痕取词展开译文")
+                            Text(L10n.t(.orbHoverDesc))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                         }
@@ -513,9 +522,9 @@ struct SettingsView: View {
                         set: { launchManager.setEnabled($0) }
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("开机自动启动 Miro")
+                            Text(L10n.t(.launchAtLoginTitle))
                                 .font(.system(size: 13, weight: .semibold))
-                            Text("登录 macOS 后静默常驻右上角状态栏，不弹窗打扰")
+                            Text(L10n.t(.launchAtLoginDesc))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                         }
@@ -539,22 +548,22 @@ struct SettingsView: View {
                     .foregroundStyle(accessibilityGranted ? .green : .orange)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(accessibilityGranted ? "辅助功能权限已开启" : "开启辅助功能以启用划词光珠与无痕划词")
+                    Text(accessibilityGranted ? L10n.t(.axGrantedTitle) : L10n.t(.axMissingTitle))
                         .font(.system(size: 12.5, weight: .semibold))
-                    Text("用于检测全局划词手势与无痕读取选中文本，不记录或上传任何隐私")
+                    Text(L10n.t(.axPrivacyNote))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
 
                 Spacer()
 
-                Button("刷新") {
+                Button(L10n.t(.refreshAction)) {
                     accessibilityGranted = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
                 }
                 .buttonStyle(LucidButtonStyle(variant: .subtle, compact: true))
 
                 if !accessibilityGranted {
-                    Button("去开启") {
+                    Button(L10n.t(.grantAction)) {
                         _ = SelectionCaptureManager.hasAccessibilityPermission(prompt: true)
                         SelectionCaptureManager.openAccessibilitySettings()
                     }
@@ -570,22 +579,43 @@ struct SettingsView: View {
 
     private var prismAppearanceStudioView: some View {
         VStack(alignment: .leading, spacing: 20) {
-            pageHeading(title: "棱镜外观", subtitle: "完整适配浅色与深色模式，实时调节原生 Liquid Glass 质感")
+            pageHeading(title: L10n.t(.appearanceTitle), subtitle: L10n.t(.appearanceSubtitle))
 
-            // 浅色 / 深色 / 跟随系统切换
+            // 界面语言、深浅模式与玻璃风格
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("界面外观模式")
+                        Text(L10n.t(.appLanguageTitle))
                             .font(.system(size: 13, weight: .semibold))
-                        Text("浅色与深色模式均已独立调校对比度与玻璃描边")
+                        Text(L10n.t(.appLanguageDesc))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Picker("", selection: $settings.appLanguage) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.nativeDisplayName).tag(lang)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(width: 150)
+                }
+
+                Divider().opacity(0.25)
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t(.colorModeTitle))
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(L10n.t(.colorModeDesc))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
                     Picker("", selection: $settings.colorMode) {
                         ForEach(AppColorMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
+                            Text(mode.localizedName).tag(mode)
                         }
                     }
                     .labelsHidden()
@@ -597,16 +627,16 @@ struct SettingsView: View {
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("玻璃通透风格")
+                        Text(L10n.t(.glassStyleTitle))
                             .font(.system(size: 13, weight: .semibold))
-                        Text("极清模式呈现更高透明度的桌面背景折射")
+                        Text(L10n.t(.glassStyleDesc))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
                     Picker("", selection: $settings.glassAppearance) {
                         ForEach(GlassAppearance.allCases) { style in
-                            Text(style.displayName).tag(style)
+                            Text(style.localizedName).tag(style)
                         }
                     }
                     .labelsHidden()
@@ -619,7 +649,7 @@ struct SettingsView: View {
 
             // 折射光晕主题
             VStack(alignment: .leading, spacing: 10) {
-                Text("折射光晕主题")
+                Text(L10n.t(.accentThemeTitle))
                     .font(.system(size: 13, weight: .semibold))
 
                 HStack(spacing: 10) {
@@ -632,7 +662,7 @@ struct SettingsView: View {
                         } label: {
                             VStack(spacing: 8) {
                                 PrismOrbView(theme: option, isActive: selected, size: 32)
-                                Text(option.displayName)
+                                Text(option.localizedName)
                                     .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
                                     .foregroundStyle(selected ? .primary : .secondary)
                             }
@@ -649,16 +679,16 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("划词弹窗位置")
+                        Text(L10n.t(.panelPositionTitle))
                             .font(.system(size: 13, weight: .semibold))
-                        Text("选择划词翻译时悬浮岛出现的位置")
+                        Text(L10n.t(.panelPositionDesc))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
                     Picker("", selection: $settings.panelPositionMode) {
                         ForEach(PanelPositionMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
+                            Text(mode.localizedName).tag(mode)
                         }
                     }
                     .labelsHidden()
@@ -670,21 +700,27 @@ struct SettingsView: View {
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("默认目标语言")
+                        Text(L10n.t(.defaultTargetLangTitle))
                             .font(.system(size: 13, weight: .semibold))
-                        Text("默认「自动识别」，智能实现中英双向互译")
+                        Text(L10n.t(.defaultTargetLangDesc))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Picker("", selection: $settings.targetLanguage) {
+                    Picker(
+                        "",
+                        selection: Binding(
+                            get: { settings.targetLanguage },
+                            set: { settings.setUserTargetLanguage($0) }
+                        )
+                    ) {
                         ForEach(TargetLanguage.allCases) { lang in
-                            Text(lang.displayName).tag(lang)
+                            Text(lang.localizedDisplayName).tag(lang)
                         }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
-                    .frame(width: 140)
+                    .frame(width: 150)
                 }
             }
             .padding(16)
@@ -705,7 +741,7 @@ struct SettingsView: View {
     }
 
     private var activeBadge: some View {
-        Text("活跃")
+        Text(L10n.t(.activeBadge))
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(theme.primaryColor)
             .padding(.horizontal, 7)
@@ -779,9 +815,9 @@ private struct ModelEditorGlassModal: View {
             HStack(spacing: 10) {
                 PrismOrbView(theme: theme, isActive: isTesting, size: 26)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(isNew ? "接入第三方模型" : "编辑模型配置")
+                    Text(isNew ? L10n.t(.addModelTitle) : L10n.t(.editModelTitle))
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Text("兼容所有 OpenAI Chat Completions 流式接口")
+                    Text(L10n.t(.modelModalSubtitle))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -797,24 +833,24 @@ private struct ModelEditorGlassModal: View {
             }
 
             VStack(spacing: 10) {
-                glassInputRow(title: "显示名称") {
-                    TextField("例如 DeepSeek Chat", text: $model.name)
+                glassInputRow(title: L10n.t(.fieldName)) {
+                    TextField("DeepSeek Chat", text: $model.name)
                         .textFieldStyle(.plain)
                 }
-                glassInputRow(title: "接口地址") {
+                glassInputRow(title: L10n.t(.fieldBaseURL)) {
                     TextField("https://api.deepseek.com/v1", text: $model.baseURL)
                         .textFieldStyle(.plain)
                 }
-                glassInputRow(title: "API Key") {
-                    SecureField("sk-...（本地 Ollama 可留空）", text: $model.apiKey)
+                glassInputRow(title: L10n.t(.fieldAPIKey)) {
+                    SecureField(L10n.t(.apiKeyPlaceholder), text: $model.apiKey)
                         .textFieldStyle(.plain)
                 }
-                glassInputRow(title: "模型标识") {
+                glassInputRow(title: L10n.t(.fieldModelID)) {
                     TextField("deepseek-chat", text: $model.model)
                         .textFieldStyle(.plain)
                 }
 
-                Toggle("保存后立即切换为当前活跃引擎", isOn: $setAsActive)
+                Toggle(L10n.t(.setAsActiveAfterSave), isOn: $setAsActive)
                     .toggleStyle(.switch)
                     .font(.system(size: 12.5))
                     .padding(.top, 4)
@@ -845,10 +881,10 @@ private struct ModelEditorGlassModal: View {
                     if isTesting {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
-                            Text("测试中…")
+                            Text(L10n.t(.testing))
                         }
                     } else {
-                        Label("测试连接", systemImage: "bolt.horizontal")
+                        Label(L10n.t(.testConnection), systemImage: "bolt.horizontal")
                     }
                 }
                 .buttonStyle(LucidButtonStyle(variant: .subtle))
@@ -856,10 +892,10 @@ private struct ModelEditorGlassModal: View {
 
                 Spacer()
 
-                Button("取消", action: onCancel)
+                Button(L10n.t(.cancel), action: onCancel)
                     .buttonStyle(LucidButtonStyle(variant: .subtle))
 
-                Button("保存") {
+                Button(L10n.t(.save)) {
                     onSave(model, setAsActive)
                 }
                 .buttonStyle(LucidButtonStyle(variant: .accent(theme)))

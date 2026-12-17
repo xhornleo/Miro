@@ -113,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             button.image = BrandIcons.makeMenuBarIcon()
-            button.toolTip = "Miro · 液态玻璃翻译"
+            button.toolTip = L10n.t(.menuTooltip)
             button.target = self
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -137,30 +137,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
 
         let toggleHint = settings.togglePanelShortcut.compactLabel
-        let quickItem = NSMenuItem(title: "唤出 / 隐藏查词窗 (\(toggleHint))", action: #selector(openQuickLookup), keyEquivalent: "")
+        let quickItem = NSMenuItem(title: "\(L10n.t(.menuTogglePanel)) (\(toggleHint))", action: #selector(openQuickLookup), keyEquivalent: "")
         quickItem.target = self
         menu.addItem(quickItem)
 
-        let clipItem = NSMenuItem(title: "翻译当前剪贴板", action: #selector(translateClipboard), keyEquivalent: "")
+        let clipItem = NSMenuItem(title: L10n.t(.menuTranslateClipboard), action: #selector(translateClipboard), keyEquivalent: "")
         clipItem.target = self
         menu.addItem(clipItem)
 
         menu.addItem(.separator())
 
-        let orbItem = NSMenuItem(title: "启用划词悬浮光珠", action: #selector(toggleSelectionOrb), keyEquivalent: "")
+        let orbItem = NSMenuItem(title: L10n.t(.menuEnableOrb), action: #selector(toggleSelectionOrb), keyEquivalent: "")
         orbItem.target = self
         orbItem.state = settings.selectionOrbEnabled ? .on : .off
         menu.addItem(orbItem)
 
         menu.addItem(.separator())
 
-        let settingsItem = NSMenuItem(title: "偏好设置与模型…", action: #selector(openSettings), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: L10n.t(.menuPreferences), action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出 Miro", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L10n.t(.menuQuit), action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 

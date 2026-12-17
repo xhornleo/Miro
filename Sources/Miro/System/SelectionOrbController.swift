@@ -47,7 +47,7 @@ final class HoverTrackingView: NSView {
     }
 }
 
-/// 划词后在鼠标旁浮现的微型液态棱镜触发光珠：严格校验确实存在选中文本后才出现，杜绝滑条、滚动条、目录、按钮等一切误触
+/// 划词后在鼠标旁浮现的微型液态棱镜触发光珠：严格校验确实存在选中文本后才出现，杜绝滑条、滚动条、目录、按钮等误触
 @MainActor
 final class SelectionOrbController {
     private let settings: AppSettings
@@ -74,6 +74,7 @@ final class SelectionOrbController {
 
     private let panelSize: CGFloat = 68
 
+    /// 完全不需要划词浮标的系统/文件管理类应用
     private static let ignoredBundleIDs: Set<String> = [
         "com.apple.finder",
         "com.apple.dock",
@@ -84,8 +85,33 @@ final class SelectionOrbController {
         "com.apple.notificationcenterui"
     ]
 
-    /// 命中这些非文本控件角色时立刻否决，绝不触发探测或浮标（滑条、滑块指示器、滚动条、按钮、目录行等）
-    private static let nonTextAXRoles: Set<String> = [
+    /// 不做无痕 Cmd+C 探测的特殊应用（只走纯 AX 读选区，避免远程桌面/虚拟机等异常）
+    private static let noSilentCopyBundleKeywords: [String] = [
+        "com.microsoft.rdc",
+        "com.teamviewer",
+        "tv.parsec",
+        "com.parallels",
+        "com.vmware",
+        "com.utmapp"
+    ]
+
+    /// 明确属于文本元素的角色：命中后直接放行进入选区验真，绝不向上查父级误杀列表/表格里的文字
+    private static let textElementAXRoles: Set<String> = [
+        "AXStaticText",
+        "AXTextArea",
+        "AXTextField",
+        "AXLink",
+        "AXHeading",
+        "AXWebArea"
+    ]
+
+    /// 纯粹的交互控件角色（不含容器类 AXWindow/AXList/AXRow/AXCell，避免误杀网页列表与文档中的正常文字）
+    private static let interactiveControlAXRoles: Set<String> = [
+        "AXSlider",
+        "AXValueIndicator",
+        "AXIncrementor",
+        "AXScrollBar",
+        "AXSplitter",
         "AXButton",
         "AXCheckBox",
         "AXRadioButton",
@@ -94,53 +120,10 @@ final class SelectionOrbController {
         "AXMenuItem",
         "AXMenu",
         "AXToolbar",
-        "AXTabGroup",
         "AXTabButton",
-        "AXImage",
-        "AXIcon",
-        "AXRow",
-        "AXCell",
-        "AXOutline",
-        "AXList",
-        "AXBrowser",
-        "AXSlider",
-        "AXValueIndicator",
-        "AXIncrementor",
-        "AXScrollBar",
-        "AXSplitGroup",
-        "AXSplitter",
-        "AXWindow",
         "AXTitleBar",
         "AXGrowArea",
         "AXDisclosureTriangle"
-    ]
-
-    /// 允许在 AX 无法直读选区时执行无痕复制验真的阅读/浏览器/文档应用列表
-    private static let silentProbeAllowlist: [String] = [
-        "com.google.Chrome",
-        "com.apple.Safari",
-        "company.thebrowser.Browser",
-        "app.zen-browser",
-        "com.kagi.kagimacOS",
-        "com.microsoft.edgemac",
-        "org.mozilla.firefox",
-        "com.brave.Browser",
-        "com.operasoftware.Opera",
-        "com.vivaldi.Vivaldi",
-        "com.electron",
-        "com.microsoft.VSCode",
-        "com.todesktop",
-        "com.jetbrains",
-        "md.obsidian",
-        "notion.id",
-        "com.larksuite",
-        "com.bytedance.feishu",
-        "com.tinyspeck.slackmacgap",
-        "com.hnc.Discord",
-        "ru.keepcoder.Telegram",
-        "com.apple.Preview",
-        "com.apple.Notes",
-        "com.tencent.xinWeChat"
     ]
 
     init(
@@ -217,8 +200,8 @@ final class SelectionOrbController {
             return
         }
 
-        if let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-           Self.ignoredBundleIDs.contains(frontBundle) {
+        let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        if Self.ignoredBundleIDs.contains(frontBundle) {
             mouseDownLocation = nil
             return
         }
@@ -233,7 +216,7 @@ final class SelectionOrbController {
         if let downLoc {
             let distance = hypot(upLoc.x - downLoc.x, upLoc.y - downLoc.y)
             let duration = Date().timeIntervalSince(mouseDownTime)
-            if distance >= 12 && duration >= 0.06 && duration <= 5.0 {
+            if distance >= 12 && duration >= 0.05 && duration <= 5.0 {
                 isDragSelection = true
             }
         }
@@ -246,24 +229,22 @@ final class SelectionOrbController {
             }
         }
 
-        // 先快速排查起点与终点是否落在滑条、滚动条、按钮等非文本控件上
-        if let downLoc, isHitPointNonTextControl(at: downLoc) {
+        // 先快速拦截起点或终点直接落在滑条、滚动条、按钮等纯交互控件上的操作
+        if let downLoc, isHitPointInteractiveControl(at: downLoc) {
             return
         }
-        if isHitPointNonTextControl(at: upLoc) {
+        if isHitPointInteractiveControl(at: upLoc) {
             return
         }
 
-        let frontBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-        let allowSilentCopy = Self.silentProbeAllowlist.contains {
-            frontBundleID.localizedCaseInsensitiveContains($0)
+        let allowSilentCopy = !Self.noSilentCopyBundleKeywords.contains {
+            frontBundle.localizedCaseInsensitiveContains($0)
         }
 
-        // 严格验真：必须实打实拿到非空选中文本，才允许弹出浮标！
+        // 严格验真：必须实打实拿到非空选中文本，才允许弹出浮标
         verifyTask?.cancel()
         verifyTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            // 给目标应用一点极短时间完成双击/拖选高亮提交
             try? await Task.sleep(for: .milliseconds(35))
             guard !Task.isCancelled, !NSApp.isActive else { return }
 
@@ -280,7 +261,7 @@ final class SelectionOrbController {
         }
     }
 
-    private func isHitPointNonTextControl(at cocoaPoint: NSPoint) -> Bool {
+    private func isHitPointInteractiveControl(at cocoaPoint: NSPoint) -> Bool {
         guard SelectionCaptureManager.hasAccessibilityPermission(prompt: false),
               let mainScreenHeight = NSScreen.screens.first?.frame.height else {
             return false
@@ -294,22 +275,29 @@ final class SelectionOrbController {
             return false
         }
 
-        // 检查落点元素及直接父级角色，拦截嵌套在滑条里的 thumb/knob 子元素
-        var current: AXUIElement? = hitElement
-        for _ in 0..<3 {
-            guard let el = current else { break }
-            var roleRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleRef) == .success,
-               let role = roleRef as? String,
-               Self.nonTextAXRoles.contains(role) {
+        // 若直接命中文本/网页节点，立刻放行
+        var firstRoleRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(hitElement, kAXRoleAttribute as CFString, &firstRoleRef) == .success,
+           let firstRole = firstRoleRef as? String {
+            if Self.textElementAXRoles.contains(firstRole) {
+                return false
+            }
+            if Self.interactiveControlAXRoles.contains(firstRole) {
                 return true
             }
-            var parentRef: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(el, kAXParentAttribute as CFString, &parentRef) == .success,
-                  let parentRef else {
-                break
+        }
+
+        // 仅再往上检查 1 层直接父级，用于识别嵌套在滑条里的 thumb 子元素
+        var parentRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(hitElement, kAXParentAttribute as CFString, &parentRef) == .success,
+           let parentRef {
+            let parentEl = parentRef as! AXUIElement
+            var parentRoleRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(parentEl, kAXRoleAttribute as CFString, &parentRoleRef) == .success,
+               let parentRole = parentRoleRef as? String,
+               Self.interactiveControlAXRoles.contains(parentRole) {
+                return true
             }
-            current = (parentRef as! AXUIElement)
         }
 
         return false

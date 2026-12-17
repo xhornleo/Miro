@@ -125,7 +125,7 @@ struct TranslatorPopoverView: View {
 
             SubmittableTextView(
                 text: $viewModel.sourceText,
-                placeholder: "输入即译 · 自动识别语言",
+                placeholder: L10n.t(.inputPlaceholder),
                 shouldFocusToken: focusToken,
                 selectAllOnFocus: true,
                 onSubmit: {
@@ -356,19 +356,16 @@ struct TranslatorPopoverView: View {
         if settings.sourceLanguage != .auto {
             return settings.sourceLanguage.shortLabel
         }
-        guard let detected = viewModel.detectedSourceLanguage else { return "自动" }
-        if detected == "English" { return "EN" }
-        if detected == "中文" { return "中" }
-        if detected == "自动识别" { return "自动" }
-        return detected
+        guard let detected = viewModel.detectedSourceLanguage else { return L10n.t(.autoShort) }
+        return LanguageDetector.inferTargetLanguageEnum(from: detected, fallbackText: viewModel.sourceText).shortLabel
     }
 
-    // MARK: - 内嵌优雅选择条（替代会崩溃的原生 Menu）
+    // MARK: - 内嵌优雅选择条
 
     private var inlineEnginePickerStrip: some View {
         FlowChipsLayout(spacing: 6) {
             pickerChip(
-                title: "免费翻译",
+                title: L10n.t(.freeTranslate),
                 selected: settings.selectedEngine == .free,
                 accent: theme.primaryColor
             ) {
@@ -394,7 +391,7 @@ struct TranslatorPopoverView: View {
                 HStack(spacing: 3) {
                     Image(systemName: "plus")
                         .font(.system(size: 9.5, weight: .bold))
-                    Text("配置模型")
+                    Text(L10n.t(.configureModels))
                         .font(.system(size: 11, weight: .medium))
                 }
                 .foregroundStyle(.secondary)
@@ -415,7 +412,7 @@ struct TranslatorPopoverView: View {
         FlowChipsLayout(spacing: 6) {
             ForEach(TargetLanguage.allCases) { lang in
                 pickerChip(
-                    title: lang.displayName,
+                    title: lang.localizedDisplayName,
                     selected: settings.sourceLanguage == lang,
                     accent: theme.primaryColor
                 ) {
@@ -429,9 +426,12 @@ struct TranslatorPopoverView: View {
     private var inlineTargetLanguagePickerStrip: some View {
         FlowChipsLayout(spacing: 6) {
             ForEach(TargetLanguage.allCases) { lang in
+                let isSelected = (lang == .auto && !settings.hasUserCustomizedTargetLanguage)
+                    || (lang != .auto && settings.hasUserCustomizedTargetLanguage && settings.targetLanguage == lang)
+                    || (lang == settings.targetLanguage && !settings.hasUserCustomizedTargetLanguage && lang != .auto)
                 pickerChip(
-                    title: lang.displayName,
-                    selected: settings.targetLanguage == lang,
+                    title: lang.localizedDisplayName,
+                    selected: isSelected && (lang != .auto || !settings.hasUserCustomizedTargetLanguage),
                     accent: theme.primaryColor
                 ) {
                     activeDrawer = nil
@@ -537,9 +537,9 @@ struct TranslatorPopoverView: View {
 
     private func drawerTitle(for drawer: InlinePickerDrawer) -> String {
         switch drawer {
-        case .engine: return "选择翻译引擎"
-        case .sourceLanguage: return "选择源语言"
-        case .targetLanguage: return "选择目标语言"
+        case .engine: return L10n.t(.selectEngine)
+        case .sourceLanguage: return L10n.t(.selectSourceLanguage)
+        case .targetLanguage: return L10n.t(.selectTargetLanguage)
         }
     }
 
@@ -562,7 +562,7 @@ struct TranslatorPopoverView: View {
             VStack(alignment: .leading, spacing: 8) {
                 SubmittableTextView(
                     text: $viewModel.sourceText,
-                    placeholder: "编辑原文后按回车重新翻译…",
+                    placeholder: L10n.t(.editPlaceholder),
                     shouldFocusToken: focusToken,
                     selectAllOnFocus: true,
                     onSubmit: {
@@ -576,11 +576,11 @@ struct TranslatorPopoverView: View {
                 .frame(height: 60)
 
                 HStack(spacing: 8) {
-                    Text("↩ 翻译 · ⇧↩ 换行 · Esc 收起")
+                    Text(L10n.t(.editHints))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.tertiary)
                     Spacer()
-                    Button("清空") {
+                    Button(L10n.t(.clear)) {
                         viewModel.clear()
                         isEditingSource = false
                         focusToken += 1
@@ -592,7 +592,7 @@ struct TranslatorPopoverView: View {
                         viewModel.translate()
                     } label: {
                         HStack(spacing: 4) {
-                            Text("翻译")
+                            Text(L10n.t(.translateAction))
                             Image(systemName: "return")
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .opacity(0.75)
@@ -632,7 +632,7 @@ struct TranslatorPopoverView: View {
         } else if viewModel.isTranslating && viewModel.translatedText.isEmpty {
             HStack(spacing: 10) {
                 PrismOrbView(theme: theme, isActive: true, size: 22)
-                Text("正在折射译文…")
+                Text(L10n.t(.translating))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.secondary)
             }
@@ -653,7 +653,7 @@ struct TranslatorPopoverView: View {
                             Circle()
                                 .fill(theme.primaryColor)
                                 .frame(width: 6, height: 6)
-                            Text("流式生成中")
+                            Text(L10n.t(.streaming))
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.tertiary)
                         }
@@ -866,14 +866,14 @@ struct TranslatorPopoverView: View {
                 .foregroundStyle(.orange)
                 .font(.system(size: 13))
 
-            Text("开启辅助功能后可使用划词悬停触发与 \(settings.selectionTranslateShortcut.compactLabel) 直译")
+            Text("\(L10n.t(.accessibilityBannerPrefix)) \(settings.selectionTranslateShortcut.compactLabel)")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
             Spacer(minLength: 4)
 
-            Button("去开启") {
+            Button(L10n.t(.openSettingsShort)) {
                 _ = SelectionCaptureManager.hasAccessibilityPermission(prompt: true)
                 SelectionCaptureManager.openAccessibilitySettings()
             }

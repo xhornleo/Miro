@@ -252,7 +252,7 @@ struct HotKeyRecorderButton: View {
                 Circle()
                     .fill(theme.primaryColor)
                     .frame(width: 6, height: 6)
-                Text("按下组合键…")
+                Text(L10n.t(.pressShortcut))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(theme.primaryColor)
             } else {

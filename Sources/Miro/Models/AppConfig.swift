@@ -6,58 +6,124 @@ import SwiftUI
 enum TargetLanguage: String, CaseIterable, Codable, Identifiable {
     case auto = "auto"
     case zhCN = "zh-Hans"
+    case zhTW = "zh-Hant"
     case en = "en"
     case ja = "ja"
     case ko = "ko"
     case fr = "fr"
     case de = "de"
+    case es = "es"
+    case pt = "pt"
+    case ru = "ru"
+    case it = "it"
+    case ar = "ar"
 
     var id: String { rawValue }
 
+    /// 根据本地系统首选语言映射默认目标语言
+    static func systemPreferred(from preferredLanguages: [String] = Locale.preferredLanguages) -> TargetLanguage {
+        for raw in preferredLanguages {
+            let lower = raw.lowercased()
+            if lower.hasPrefix("zh-hant") || lower.hasPrefix("zh-tw") || lower.hasPrefix("zh-hk") || lower.hasPrefix("zh-mo") {
+                return .zhTW
+            }
+            if lower.hasPrefix("zh") { return .zhCN }
+            if lower.hasPrefix("en") { return .en }
+            if lower.hasPrefix("ja") { return .ja }
+            if lower.hasPrefix("ko") { return .ko }
+            if lower.hasPrefix("fr") { return .fr }
+            if lower.hasPrefix("de") { return .de }
+            if lower.hasPrefix("es") { return .es }
+            if lower.hasPrefix("pt") { return .pt }
+            if lower.hasPrefix("ru") { return .ru }
+            if lower.hasPrefix("it") { return .it }
+            if lower.hasPrefix("ar") { return .ar }
+        }
+        return .en
+    }
+
+    /// 供「目标语言」下拉选择器使用（排除 auto，聚焦明确目标语种）
+    static var concreteLanguages: [TargetLanguage] {
+        allCases.filter { $0 != .auto }
+    }
+
     var displayName: String {
         switch self {
-        case .auto: return "自动识别"
+        case .auto: return L10n.text(.autoDetect, language: AppLanguage.resolvedSystemLanguage)
         case .zhCN: return "简体中文"
+        case .zhTW: return "繁體中文"
         case .en: return "English"
         case .ja: return "日本語"
         case .ko: return "한국어"
         case .fr: return "Français"
         case .de: return "Deutsch"
+        case .es: return "Español"
+        case .pt: return "Português"
+        case .ru: return "Русский"
+        case .it: return "Italiano"
+        case .ar: return "العربية"
         }
+    }
+
+    @MainActor
+    var localizedDisplayName: String {
+        if self == .auto {
+            return L10n.t(.autoDetect)
+        }
+        return displayName
     }
 
     var shortLabel: String {
         switch self {
-        case .auto: return "自动"
-        case .zhCN: return "中"
+        case .auto: return "AUTO"
+        case .zhCN: return "ZH"
+        case .zhTW: return "TW"
         case .en: return "EN"
-        case .ja: return "日"
-        case .ko: return "韩"
+        case .ja: return "JA"
+        case .ko: return "KO"
         case .fr: return "FR"
         case .de: return "DE"
+        case .es: return "ES"
+        case .pt: return "PT"
+        case .ru: return "RU"
+        case .it: return "IT"
+        case .ar: return "AR"
         }
     }
 
     var googleCode: String {
         switch self {
-        case .auto, .zhCN: return "zh-CN"
+        case .auto: return Self.systemPreferred().googleCode
+        case .zhCN: return "zh-CN"
+        case .zhTW: return "zh-TW"
         case .en: return "en"
         case .ja: return "ja"
         case .ko: return "ko"
         case .fr: return "fr"
         case .de: return "de"
+        case .es: return "es"
+        case .pt: return "pt"
+        case .ru: return "ru"
+        case .it: return "it"
+        case .ar: return "ar"
         }
     }
 
     var promptLanguageName: String {
         switch self {
-        case .auto: return "简体中文或英文"
-        case .zhCN: return "简体中文"
-        case .en: return "自然地道的英文"
-        case .ja: return "自然地道的日语"
-        case .ko: return "自然地道的韩语"
-        case .fr: return "自然地道的法语"
-        case .de: return "自然地道的德语"
+        case .auto: return Self.systemPreferred().promptLanguageName
+        case .zhCN: return "Simplified Chinese (简体中文)"
+        case .zhTW: return "Traditional Chinese (繁體中文)"
+        case .en: return "natural idiomatic English"
+        case .ja: return "natural idiomatic Japanese (日本語)"
+        case .ko: return "natural idiomatic Korean (한국어)"
+        case .fr: return "natural idiomatic French (Français)"
+        case .de: return "natural idiomatic German (Deutsch)"
+        case .es: return "natural idiomatic Spanish (Español)"
+        case .pt: return "natural idiomatic Portuguese (Português)"
+        case .ru: return "natural idiomatic Russian (Русский)"
+        case .it: return "natural idiomatic Italian (Italiano)"
+        case .ar: return "natural idiomatic Arabic (العربية)"
         }
     }
 }
@@ -69,11 +135,12 @@ enum FreeProviderPreference: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
 
-    var displayName: String {
+    @MainActor
+    var localizedName: String {
         switch self {
-        case .auto: return "智能切换 · 优先 Google 极速"
-        case .google: return "Google 免费翻译 · 含词性释义"
-        case .myMemory: return "MyMemory 免费备用线路"
+        case .auto: return L10n.t(.freeRouteAuto)
+        case .google: return L10n.t(.freeRouteGoogle)
+        case .myMemory: return L10n.t(.freeRouteMyMemory)
         }
     }
 }
@@ -84,10 +151,11 @@ enum GlassAppearance: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
 
-    var displayName: String {
+    @MainActor
+    var localizedName: String {
         switch self {
-        case .regular: return "标准液态玻璃"
-        case .clear: return "极清透明玻璃"
+        case .regular: return L10n.t(.glassRegular)
+        case .clear: return L10n.t(.glassClear)
         }
     }
 
@@ -106,11 +174,12 @@ enum AppColorMode: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
 
-    var displayName: String {
+    @MainActor
+    var localizedName: String {
         switch self {
-        case .system: return "跟随系统"
-        case .light: return "浅色"
-        case .dark: return "深色"
+        case .system: return L10n.t(.followSystem)
+        case .light: return L10n.t(.modeLight)
+        case .dark: return L10n.t(.modeDark)
         }
     }
 
@@ -131,12 +200,13 @@ enum PrismAccentTheme: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
 
-    var displayName: String {
+    @MainActor
+    var localizedName: String {
         switch self {
-        case .glacier: return "冰川折射"
-        case .aurora: return "极光棱镜"
-        case .amber: return "晨曦暖光"
-        case .monochrome: return "纯净无色"
+        case .glacier: return L10n.t(.themeGlacier)
+        case .aurora: return L10n.t(.themeAurora)
+        case .amber: return L10n.t(.themeAmber)
+        case .monochrome: return L10n.t(.themeMonochrome)
         }
     }
 
@@ -198,10 +268,11 @@ enum PanelPositionMode: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
 
-    var displayName: String {
+    @MainActor
+    var localizedName: String {
         switch self {
-        case .nearCursor: return "跟随光标"
-        case .screenCenter: return "屏幕居中"
+        case .nearCursor: return L10n.t(.posNearCursor)
+        case .screenCenter: return L10n.t(.posScreenCenter)
         }
     }
 }
@@ -336,13 +407,13 @@ struct CustomModelConfig: Identifiable, Codable, Equatable, Hashable {
     """
 
     static let defaultPrompt = """
-    你是一位极简、精准的翻译引擎。请将用户输入翻译为{{target_lang}}，严格遵守输出格式：
-    1. 若输入是单个单词或极短词组：
-       - 第 1 行仅输出 1 个最常用、最精准的核心译文，不要加任何标点、引号、拼音或词性前缀。
-       - 从第 2 行起，最多输出 2 行简明词典释义，严格使用「词性: 释义1；释义2；释义3」格式，例如「n.: 意外之喜；机缘巧合」。
-    2. 若输入是句子或段落：
-       - 仅输出自然流畅的译文，严禁附加任何解释、词性、括号注释、Markdown 标记或多余换行。
-    3. 保留代码标识符、数字与专有名词。
+    You are a minimal, high-precision translation engine. Translate the user's input into {{target_lang}} and strictly follow these rules:
+    1. If the input is a single word or short phrase (<= 3 words):
+       - Line 1: Output ONLY the single best translation, with no quotes, punctuation, pronunciation, or labels.
+       - Lines 2–3 (REQUIRED): Output 1 to 2 concise dictionary lines using standard English part-of-speech abbreviations (n., v., adj., adv., int., prep., conj., pron., phr.), strictly formatted as "pos: meaning1; meaning2; meaning3" (e.g. "int.: 你好; 喂" or "n.: good fortune; happy chance").
+    2. If the input is a sentence or paragraph:
+       - Output ONLY the clean, natural translation. No explanations, no Markdown fences, no quotes, and no part-of-speech notes.
+    3. Preserve code identifiers, numbers, and proper nouns.
     """
 
     static let presets: [(label: String, name: String, baseURL: String, model: String)] = [
@@ -358,7 +429,9 @@ private struct PersistedSettings: Codable {
     var selectedEngine: SelectedEngine = .free
     var freeProvider: FreeProviderPreference = .auto
     var sourceLanguage: TargetLanguage = .auto
-    var targetLanguage: TargetLanguage = .auto
+    var targetLanguage: TargetLanguage = TargetLanguage.systemPreferred()
+    var hasUserCustomizedTargetLanguage: Bool = false
+    var appLanguage: AppLanguage = .system
     var glassAppearance: GlassAppearance = .regular
     var colorMode: AppColorMode = .system
     var prismTheme: PrismAccentTheme = .glacier
@@ -371,9 +444,10 @@ private struct PersistedSettings: Codable {
     var customModels: [CustomModelConfig] = []
 
     enum CodingKeys: String, CodingKey {
-        case selectedEngine, freeProvider, sourceLanguage, targetLanguage, glassAppearance, colorMode
-        case prismTheme, panelPositionMode, selectionOrbEnabled, selectionOrbHoverTrigger
-        case hasLaunchedBefore, togglePanelShortcut, selectionTranslateShortcut, customModels
+        case selectedEngine, freeProvider, sourceLanguage, targetLanguage, hasUserCustomizedTargetLanguage
+        case appLanguage, glassAppearance, colorMode, prismTheme, panelPositionMode
+        case selectionOrbEnabled, selectionOrbHoverTrigger, hasLaunchedBefore
+        case togglePanelShortcut, selectionTranslateShortcut, customModels
     }
 
     init() {}
@@ -383,7 +457,14 @@ private struct PersistedSettings: Codable {
         selectedEngine = (try? c.decode(SelectedEngine.self, forKey: .selectedEngine)) ?? .free
         freeProvider = (try? c.decode(FreeProviderPreference.self, forKey: .freeProvider)) ?? .auto
         sourceLanguage = (try? c.decode(TargetLanguage.self, forKey: .sourceLanguage)) ?? .auto
-        targetLanguage = (try? c.decode(TargetLanguage.self, forKey: .targetLanguage)) ?? .auto
+        hasUserCustomizedTargetLanguage = (try? c.decode(Bool.self, forKey: .hasUserCustomizedTargetLanguage)) ?? false
+        let decodedTarget = (try? c.decode(TargetLanguage.self, forKey: .targetLanguage)) ?? .auto
+        if hasUserCustomizedTargetLanguage && decodedTarget != .auto {
+            targetLanguage = decodedTarget
+        } else {
+            targetLanguage = TargetLanguage.systemPreferred()
+        }
+        appLanguage = (try? c.decode(AppLanguage.self, forKey: .appLanguage)) ?? .system
         glassAppearance = (try? c.decode(GlassAppearance.self, forKey: .glassAppearance)) ?? .regular
         colorMode = (try? c.decode(AppColorMode.self, forKey: .colorMode)) ?? .system
         prismTheme = (try? c.decode(PrismAccentTheme.self, forKey: .prismTheme)) ?? .glacier
@@ -404,7 +485,9 @@ final class AppSettings: ObservableObject {
     @Published var selectedEngine: SelectedEngine = .free { didSet { save() } }
     @Published var freeProvider: FreeProviderPreference = .auto { didSet { save() } }
     @Published var sourceLanguage: TargetLanguage = .auto { didSet { save() } }
-    @Published var targetLanguage: TargetLanguage = .auto { didSet { save() } }
+    @Published var targetLanguage: TargetLanguage = TargetLanguage.systemPreferred() { didSet { save() } }
+    @Published var hasUserCustomizedTargetLanguage: Bool = false { didSet { save() } }
+    @Published var appLanguage: AppLanguage = .system { didSet { save() } }
     @Published var glassAppearance: GlassAppearance = .regular { didSet { save() } }
     @Published var colorMode: AppColorMode = .system {
         didSet {
@@ -451,9 +534,20 @@ final class AppSettings: ObservableObject {
     var activeEngineDisplayName: String {
         switch selectedEngine {
         case .free:
-            return "免费翻译"
+            return L10n.t(.freeTranslate)
         case .custom(let id):
-            return customModels.first(where: { $0.id == id })?.name ?? "免费翻译"
+            return customModels.first(where: { $0.id == id })?.name ?? L10n.t(.freeTranslate)
+        }
+    }
+
+    /// 用户手动切换目标语言时调用：记忆住用户选择，后续启动不再自动读取系统语言
+    func setUserTargetLanguage(_ language: TargetLanguage) {
+        if language == .auto {
+            hasUserCustomizedTargetLanguage = false
+            targetLanguage = TargetLanguage.systemPreferred()
+        } else {
+            hasUserCustomizedTargetLanguage = true
+            targetLanguage = language
         }
     }
 
@@ -509,7 +603,11 @@ final class AppSettings: ObservableObject {
         selectedEngine = decoded.selectedEngine
         freeProvider = decoded.freeProvider
         sourceLanguage = decoded.sourceLanguage
-        targetLanguage = decoded.targetLanguage
+        hasUserCustomizedTargetLanguage = decoded.hasUserCustomizedTargetLanguage
+        targetLanguage = decoded.hasUserCustomizedTargetLanguage
+            ? decoded.targetLanguage
+            : TargetLanguage.systemPreferred()
+        appLanguage = decoded.appLanguage
         glassAppearance = decoded.glassAppearance
         colorMode = decoded.colorMode
         prismTheme = decoded.prismTheme
@@ -523,7 +621,8 @@ final class AppSettings: ObservableObject {
             var upgraded = model
             let normalized = model.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
             if normalized == CustomModelConfig.legacyDefaultPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-                || normalized.contains("第二行可附 1 到 2 个常见词性简释") {
+                || normalized.contains("第二行可附 1 到 2 个常见词性简释")
+                || normalized.contains("从第 2 行起，最多输出 2 行简明词典释义") {
                 upgraded.systemPrompt = CustomModelConfig.defaultPrompt
             }
             return upgraded
@@ -543,6 +642,8 @@ final class AppSettings: ObservableObject {
         payload.freeProvider = freeProvider
         payload.sourceLanguage = sourceLanguage
         payload.targetLanguage = targetLanguage
+        payload.hasUserCustomizedTargetLanguage = hasUserCustomizedTargetLanguage
+        payload.appLanguage = appLanguage
         payload.glassAppearance = glassAppearance
         payload.colorMode = colorMode
         payload.prismTheme = prismTheme

@@ -151,11 +151,16 @@ actor FreeTranslateService {
         if includeDictionary, root.count > 1, let dictBlocks = root[1] as? [Any] {
             for block in dictBlocks {
                 if let arr = block as? [Any],
-                   let pos = arr.first as? String,
+                   let rawPos = arr.first as? String,
                    arr.count > 1,
                    let words = arr[1] as? [String],
                    !words.isEmpty {
-                    dictEntries.append(DictionaryEntry(partOfSpeech: pos, meanings: Array(words.prefix(5))))
+                    dictEntries.append(
+                        DictionaryEntry(
+                            partOfSpeech: PartOfSpeechNormalizer.normalize(rawPos),
+                            meanings: Array(words.prefix(5))
+                        )
+                    )
                 }
             }
         }
@@ -181,7 +186,7 @@ actor FreeTranslateService {
     ) async throws -> TranslationResult {
         let sourceCode: String = {
             if source != .auto { return source.googleCode }
-            return LanguageDetector.isPrimarilyChinese(text) ? "zh-CN" : "en"
+            return LanguageDetector.detectLanguage(for: text).googleCode
         }()
         let targetCode = resolvedTarget.googleCode
         let pair = sourceCode == targetCode ? "autodetect|\(targetCode)" : "\(sourceCode)|\(targetCode)"
@@ -342,12 +347,18 @@ actor FreeTranslateService {
 
     private func formatLangCode(_ code: String?) -> String? {
         guard let code = code?.lowercased(), !code.isEmpty else { return nil }
-        if code.hasPrefix("zh") { return "中" }
+        if code.hasPrefix("zh-tw") || code.hasPrefix("zh-hant") { return "TW" }
+        if code.hasPrefix("zh") { return "ZH" }
         if code.hasPrefix("en") { return "EN" }
-        if code.hasPrefix("ja") { return "日" }
-        if code.hasPrefix("ko") { return "韩" }
+        if code.hasPrefix("ja") { return "JA" }
+        if code.hasPrefix("ko") { return "KO" }
         if code.hasPrefix("fr") { return "FR" }
         if code.hasPrefix("de") { return "DE" }
+        if code.hasPrefix("es") { return "ES" }
+        if code.hasPrefix("pt") { return "PT" }
+        if code.hasPrefix("ru") { return "RU" }
+        if code.hasPrefix("it") { return "IT" }
+        if code.hasPrefix("ar") { return "AR" }
         return code.uppercased()
     }
 }

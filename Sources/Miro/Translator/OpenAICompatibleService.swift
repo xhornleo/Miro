@@ -38,9 +38,14 @@ final class OpenAICompatibleService {
             prompt += "\n源文本语言为：\(source.displayName)。"
         }
         if isWordLike {
-            prompt += "\n【格式强约束】当前为单词或短语查询：第1行只输出最精准的核心译文（无标点无前缀）；若补充词性，从第2行起每行严格按「n.: 释义1；释义2」格式，禁止输出多余说明。"
+            prompt += """
+            
+            [STRICT OUTPUT FORMAT] Single word or short phrase query:
+            - Line 1: ONLY the single best primary translation in \(resolvedTarget.promptLanguageName) (no quotes, no punctuation, no labels).
+            - Lines 2-3 (MANDATORY): Provide 1 to 2 concise dictionary lines using standard English part-of-speech abbreviations (n., v., adj., adv., int., prep., conj., pron., phr.) formatted strictly as "pos: meaning1; meaning2; meaning3" (2-4 concise meanings per line). Never omit the part-of-speech lines for a single word.
+            """
         } else {
-            prompt += "\n【格式强约束】当前为句子或段落翻译：仅输出纯译文，禁止输出词性、解释、Markdown 代码块或引号。"
+            prompt += "\n[STRICT OUTPUT FORMAT] Sentence or paragraph translation: output ONLY the natural translation. No explanations, no part-of-speech tags, no Markdown fences, and no surrounding quotes."
         }
 
         let body: [String: Any] = [
@@ -203,10 +208,10 @@ final class OpenAICompatibleService {
             line = String(line.dropFirst()).trimmingCharacters(in: .whitespaces)
         }
 
-        // 匹配「词性: 释义」或「词性：释义」或「n. 释义」
+        // 匹配「词性: 释义」或「词性：释义」或「n. 释义」（兼容中英日韩德法西词性前缀）
         let patterns: [(regex: String, posGroup: Int, bodyGroup: Int)] = [
-            (#"^([a-zA-Z]{1,5}\.|名词|动词|形容词|副词|介词|连词|代词|感叹词|数词|短语|词组)\s*[:：]\s*(.+)$"#, 1, 2),
-            (#"^([a-zA-Z]{1,5}\.)\s+(.+)$"#, 1, 2)
+            (#"^([a-zA-Z]{1,6}\.?|名词|名詞|动词|動詞|形容词|形容詞|副词|副詞|感叹词|感嘆詞|叹词|嘆詞|介词|介詞|连词|連詞|代词|代詞|数词|數詞|冠词|冠詞|短语|短語|词组|詞組|缩写|縮寫|感動詞|前置詞|接続詞|代名詞|명사|동사|형용사|부사|감탄사)\s*[:：]\s*(.+)$"#, 1, 2),
+            (#"^([a-zA-Z]{1,6}\.)\s+(.+)$"#, 1, 2)
         ]
 
         for p in patterns {
@@ -226,26 +231,12 @@ final class OpenAICompatibleService {
 
             guard !meanings.isEmpty else { continue }
             return DictionaryEntry(
-                partOfSpeech: normalizePartOfSpeech(rawPos),
+                partOfSpeech: PartOfSpeechNormalizer.normalize(rawPos),
                 meanings: Array(meanings.prefix(5))
             )
         }
 
         return nil
-    }
-
-    private static func normalizePartOfSpeech(_ pos: String) -> String {
-        switch pos.lowercased() {
-        case "名词", "n", "n.": return "n."
-        case "动词", "v", "v.", "vt.", "vi.": return "v."
-        case "形容词", "adj", "adj.": return "adj."
-        case "副词", "adv", "adv.": return "adv."
-        case "介词", "prep", "prep.": return "prep."
-        case "连词", "conj", "conj.": return "conj."
-        case "代词", "pron", "pron.": return "pron."
-        case "短语", "词组", "phr", "phr.": return "phr."
-        default: return pos
-        }
     }
 
     private func resolveChatCompletionsURL(from raw: String) throws -> URL {

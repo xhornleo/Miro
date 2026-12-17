@@ -42,11 +42,13 @@ final class TranslationViewModel: ObservableObject {
 
     var isSpeaking: Bool { speakingSide != nil }
 
-    /// 智能判定默认优先朗读哪一侧：优先朗读外语那一侧（英译中读原文，中译英读译文）
+    /// 智能判定默认优先朗读哪一侧：优先朗读外语（非系统母语）那一侧
     var primarySpeechSide: SpeechSide {
         let srcTrimmed = sourceText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !srcTrimmed.isEmpty else { return .target }
-        if LanguageDetector.isPrimarilyChinese(srcTrimmed) && resolvedTargetLanguage != .zhCN {
+        let systemLang = TargetLanguage.systemPreferred()
+        let srcLang = LanguageDetector.detectLanguage(for: srcTrimmed)
+        if srcLang == systemLang && resolvedTargetLanguage != systemLang {
             return .target
         }
         return .source
@@ -59,17 +61,8 @@ final class TranslationViewModel: ObservableObject {
     func speechShortLabel(for side: SpeechSide) -> String {
         switch side {
         case .source:
-            let label = detectedSourceLanguage ?? LanguageDetector.detectLanguageLabel(for: sourceText)
-            switch label {
-            case "EN", "English": return "EN"
-            case "中", "中文": return "中"
-            case "日", "日本語": return "日"
-            case "韩", "한국어": return "韩"
-            case "FR", "Français": return "FR"
-            case "DE", "Deutsch": return "DE"
-            default:
-                return LanguageDetector.detectLanguage(for: sourceText).shortLabel
-            }
+            let inferred = LanguageDetector.inferTargetLanguageEnum(from: detectedSourceLanguage, fallbackText: sourceText)
+            return inferred.shortLabel
         case .target:
             return resolvedTargetLanguage.shortLabel
         }
@@ -202,7 +195,8 @@ final class TranslationViewModel: ObservableObject {
     func selectSourceLanguage(_ source: TargetLanguage) {
         settings.sourceLanguage = source
         if source != .auto && settings.targetLanguage == source {
-            settings.targetLanguage = (source == .zhCN) ? .en : .zhCN
+            let fallbackTarget: TargetLanguage = (source != .en) ? .en : .zhCN
+            settings.setUserTargetLanguage(fallbackTarget)
         }
         if !sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             translate(respectExplicitSource: true)
@@ -210,7 +204,7 @@ final class TranslationViewModel: ObservableObject {
     }
 
     func selectTargetLanguage(_ target: TargetLanguage) {
-        settings.targetLanguage = target
+        settings.setUserTargetLanguage(target)
         if target != .auto && settings.sourceLanguage == target {
             settings.sourceLanguage = .auto
         }
@@ -226,10 +220,10 @@ final class TranslationViewModel: ObservableObject {
             : LanguageDetector.inferTargetLanguageEnum(from: detectedSourceLanguage, fallbackText: sourceText)
         let currentTarget: TargetLanguage = resolvedTargetLanguage != .auto
             ? resolvedTargetLanguage
-            : (currentSource == .zhCN ? .en : .zhCN)
+            : (currentSource != .en ? .en : TargetLanguage.systemPreferred())
 
         settings.sourceLanguage = currentTarget
-        settings.targetLanguage = currentSource
+        settings.setUserTargetLanguage(currentSource)
 
         let trimmedTranslated = translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedTranslated.isEmpty && errorMessage == nil {
