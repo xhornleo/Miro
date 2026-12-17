@@ -163,6 +163,13 @@ final class SelectionOrbController {
         guard settings.selectionOrbEnabled else { return }
         guard !NSApp.isActive else { return }
 
+        // 按住 Command / Option / Control 修饰键的操作（例如多选、画布缩放、跳定义）不触发划词浮标
+        let blockingMods = event.modifierFlags.intersection([.command, .option, .control])
+        if !blockingMods.isEmpty {
+            mouseDownLocation = nil
+            return
+        }
+
         // 1. 过滤 Finder、Dock、系统设置等非阅读场景，杜绝双击打开目录或桌面框选误弹
         if let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
            Self.ignoredBundleIDs.contains(frontBundle) {
@@ -262,7 +269,9 @@ final class SelectionOrbController {
         let webAndEditorAllowlist = [
             "com.google.Chrome",
             "com.apple.Safari",
-            "company.thebrowser.Browser", // Arc
+            "company.thebrowser.Browser",
+            "app.zen-browser",
+            "com.kagi.kagimacOS",
             "com.microsoft.edgemac",
             "org.mozilla.firefox",
             "com.brave.Browser",
@@ -271,10 +280,18 @@ final class SelectionOrbController {
             "com.electron",
             "com.microsoft.VSCode",
             "com.todesktop",
+            "com.jetbrains",
+            "dev.warp.Warp-Stable",
+            "com.mitchellh.ghostty",
+            "com.googlecode.iterm2",
+            "com.apple.Terminal",
             "md.obsidian",
             "notion.id",
             "com.larksuite",
             "com.bytedance.feishu",
+            "com.tinyspeck.slackmacgap",
+            "com.hnc.Discord",
+            "ru.keepcoder.Telegram",
             "com.apple.Preview",
             "com.apple.Notes",
             "com.tencent.xinWeChat"

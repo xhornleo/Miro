@@ -201,9 +201,11 @@ struct MiniWaveIcon: View {
     }
 }
 
-/// 手动录制全局快捷键的液态玻璃控件
+/// 手动录制全局快捷键的液态玻璃控件（录制期间自动挂起现有热键并检测冲突）
 struct HotKeyRecorderButton: View {
     @Binding var shortcut: HotKeyShortcut
+    var conflictingShortcut: HotKeyShortcut? = nil
+    var onConflict: ((String?) -> Void)? = nil
     let theme: PrismAccentTheme
 
     @Environment(\.colorScheme) private var colorScheme
@@ -227,7 +229,7 @@ struct HotKeyRecorderButton: View {
     var body: some View {
         Button {
             if isRecording {
-                stopRecording()
+                stopRecording(shouldResumeHotKeys: true)
             } else {
                 startRecording()
             }
@@ -237,7 +239,9 @@ struct HotKeyRecorderButton: View {
         .buttonStyle(.plain)
         .help(isRecording ? "按下带修饰键的组合键保存，按 Esc 取消" : "点击录制自定义快捷键")
         .onDisappear {
-            stopRecording()
+            if isRecording {
+                stopRecording(shouldResumeHotKeys: true)
+            }
         }
     }
 
@@ -272,36 +276,48 @@ struct HotKeyRecorderButton: View {
     }
 
     private func startRecording() {
-        stopRecording()
+        stopRecording(shouldResumeHotKeys: false)
+        onConflict?(nil)
+        HotKeyManager.active?.suspendTemporarily()
         isRecording = true
 
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // Esc 取消录制
             if event.keyCode == UInt16(kVK_Escape) {
-                stopRecording()
+                stopRecording(shouldResumeHotKeys: true)
                 return nil
             }
 
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
             let carbonMods = HotKeyShortcut.carbonModifiers(from: flags)
-            // 至少需要一个修饰键，防止把普通字母录成全局快捷键
             guard carbonMods != 0 else {
                 NSSound.beep()
+                onConflict?("快捷键至少需要包含 ⌘、⌥、⌃ 或 ⇧ 修饰键")
                 return nil
             }
 
-            shortcut = HotKeyShortcut(keyCode: UInt32(event.keyCode), carbonModifiers: carbonMods)
-            stopRecording()
+            let candidate = HotKeyShortcut(keyCode: UInt32(event.keyCode), carbonModifiers: carbonMods)
+            if let conflictingShortcut, candidate == conflictingShortcut {
+                NSSound.beep()
+                onConflict?("该组合键 \(candidate.compactLabel) 已被另一项动作占用，请换一个")
+                return nil
+            }
+
+            onConflict?(nil)
+            shortcut = candidate
+            stopRecording(shouldResumeHotKeys: true)
             return nil
         }
     }
 
-    private func stopRecording() {
+    private func stopRecording(shouldResumeHotKeys: Bool) {
         if let monitor = localMonitor {
             NSEvent.removeMonitor(monitor)
             localMonitor = nil
         }
         isRecording = false
+        if shouldResumeHotKeys {
+            HotKeyManager.active?.resume()
+        }
     }
 }
 

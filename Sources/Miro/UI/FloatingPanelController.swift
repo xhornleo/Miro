@@ -21,6 +21,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private var panel: LiquidGlassPanel?
     private var hostingView: NSHostingView<AnyView>?
     private var globalClickMonitor: Any?
+    private var visibilityGeneration: UInt64 = 0
 
     private let panelWidth: CGFloat = 484
 
@@ -80,12 +81,16 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     func hide() {
         removeOutsideClickMonitor()
         guard let panel, panel.isVisible else { return }
+        visibilityGeneration &+= 1
+        let expectedGen = visibilityGeneration
+
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.14
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 0
-        } completionHandler: { [weak panel] in
+        } completionHandler: { [weak self, weak panel] in
             Task { @MainActor in
+                guard let self, self.visibilityGeneration == expectedGen else { return }
                 panel?.orderOut(nil)
                 panel?.alphaValue = 1
             }
@@ -200,6 +205,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
     private func presentPanel(focusInput: Bool, expandSourceForEditing: Bool) {
         guard let panel else { return }
+        visibilityGeneration &+= 1
 
         let wasVisible = panel.isVisible
         if !wasVisible {
@@ -217,12 +223,10 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             }
         }
 
-        if !wasVisible {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                panel.animator().alphaValue = 1
-            }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = wasVisible ? 0.08 : 0.18
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
         }
 
         if !isPinned {

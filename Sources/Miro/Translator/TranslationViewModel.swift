@@ -3,6 +3,22 @@ import AppKit
 import Foundation
 import SwiftUI
 
+private final class SpeechDelegateProxy: NSObject, AVSpeechSynthesizerDelegate {
+    var onFinished: (() -> Void)?
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { [weak self] in
+            self?.onFinished?()
+        }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { [weak self] in
+            self?.onFinished?()
+        }
+    }
+}
+
 @MainActor
 final class TranslationViewModel: ObservableObject {
     @Published var sourceText: String = ""
@@ -64,13 +80,17 @@ final class TranslationViewModel: ObservableObject {
     private let freeService = FreeTranslateService()
     private let openAIService = OpenAICompatibleService()
     private let speechSynthesizer = AVSpeechSynthesizer()
+    private let speechDelegate = SpeechDelegateProxy()
     private var currentTask: Task<Void, Never>?
     private var copyFeedbackTask: Task<Void, Never>?
-    private var speakResetTask: Task<Void, Never>?
     private var lastTranslatedSourceText: String = ""
 
     init(settings: AppSettings? = nil) {
         self.settings = settings ?? AppSettings.shared
+        self.speechSynthesizer.delegate = speechDelegate
+        self.speechDelegate.onFinished = { [weak self] in
+            self?.speakingSide = nil
+        }
     }
 
     func translate(text: String? = nil, respectExplicitSource: Bool = false) {
@@ -292,7 +312,6 @@ final class TranslationViewModel: ObservableObject {
             let wasSameSide = (speakingSide == side)
             speechSynthesizer.stopSpeaking(at: .immediate)
             speakingSide = nil
-            speakResetTask?.cancel()
             if wasSameSide { return }
         }
 
@@ -301,14 +320,6 @@ final class TranslationViewModel: ObservableObject {
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         speakingSide = side
         speechSynthesizer.speak(utterance)
-
-        let estimatedSeconds = min(max(Double(text.count) * 0.14, 1.2), 12.0)
-        speakResetTask?.cancel()
-        speakResetTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(estimatedSeconds))
-            guard !Task.isCancelled else { return }
-            self?.speakingSide = nil
-        }
     }
 
     func speakSource() {

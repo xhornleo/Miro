@@ -3,6 +3,8 @@ import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private static let reopenNotificationName = Notification.Name("com.xhorn.miro.reopenPanel")
+
     private var statusItem: NSStatusItem?
     private let settings = AppSettings.shared
     private let viewModel = TranslationViewModel()
@@ -13,14 +15,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var selectionOrbController: SelectionOrbController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 单实例互斥：若已有 Miro 进程在运行，唤醒已有实例并退出当前重复进程
+        if terminateIfAnotherInstanceRunning() {
+            return
+        }
+
         NSApp.setActivationPolicy(.accessory)
         NSApp.appearance = settings.colorMode.nsAppearance
-        setupHiddenEditMenu()
+        setupHiddenMainMenu()
         setupStatusBarItem()
         setupControllers()
+        observeReopenNotification()
 
-        // 首次启动展示一个优雅的单词海报态，呈现 Liquid Prism 三岛质感
-        panelController.showQuickLookupWithText("Serendipity", focusInput: false)
+        // 首次安装启动时轻柔展示一次空态极光搜索胶囊；此后每次启动均静默驻留状态栏
+        if !settings.hasLaunchedBefore {
+            settings.hasLaunchedBefore = true
+            panelController.showQuickLookupWithText("", focusInput: true)
+        }
+    }
+
+    private func terminateIfAnotherInstanceRunning() -> Bool {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return false }
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.processIdentifier != currentPID }
+
+        guard !others.isEmpty else { return false }
+        DistributedNotificationCenter.default().postNotificationName(
+            Self.reopenNotificationName,
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+        NSApp.terminate(nil)
+        return true
+    }
+
+    private func observeReopenNotification() {
+        DistributedNotificationCenter.default().addObserver(
+            forName: Self.reopenNotificationName,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.panelController.showQuickLookupWithText("", focusInput: true)
+            }
+        }
     }
 
     private func setupControllers() {
@@ -103,6 +143,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        let orbItem = NSMenuItem(title: "启用划词悬浮光珠", action: #selector(toggleSelectionOrb), keyEquivalent: "")
+        orbItem.target = self
+        orbItem.state = settings.selectionOrbEnabled ? .on : .off
+        menu.addItem(orbItem)
+
+        menu.addItem(.separator())
+
         let settingsItem = NSMenuItem(title: "偏好设置与模型…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -127,24 +174,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelController.showQuickLookupWithText(text, focusInput: text.isEmpty)
     }
 
+    @objc private func toggleSelectionOrb() {
+        settings.selectionOrbEnabled.toggle()
+        if !settings.selectionOrbEnabled {
+            selectionOrbController?.hide()
+        }
+    }
+
     @objc private func openSettings() {
         selectionOrbController?.hide()
         panelController.hide()
         settingsWindowController.show()
     }
 
+    @objc private func closeActiveWindow() {
+        if let keyWindow = NSApp.keyWindow {
+            if keyWindow is LiquidGlassPanel {
+                panelController.hide()
+            } else {
+                keyWindow.performClose(nil)
+            }
+        }
+    }
+
     @objc private func quitApp() {
         NSApp.terminate(nil)
     }
 
-    // MARK: - Hidden Edit Menu for Cmd+C/V/X/A/Z
+    // MARK: - Hidden Main Menu (Cmd+C/V/X/A/Z, Cmd+,, Cmd+W, Cmd+Q)
 
-    private func setupHiddenEditMenu() {
+    private func setupHiddenMainMenu() {
         let mainMenu = NSMenu()
 
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
+        let prefsItem = NSMenuItem(title: "偏好设置…", action: #selector(openSettings), keyEquivalent: ",")
+        prefsItem.target = self
+        appMenu.addItem(prefsItem)
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "退出 Miro", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
 
@@ -159,6 +227,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
+
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: "Window")
+        let closeItem = NSMenuItem(title: "Close Window", action: #selector(closeActiveWindow), keyEquivalent: "w")
+        closeItem.target = self
+        windowMenu.addItem(closeItem)
+        windowMenuItem.submenu = windowMenu
 
         NSApp.mainMenu = mainMenu
     }

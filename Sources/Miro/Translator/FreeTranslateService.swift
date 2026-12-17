@@ -54,7 +54,7 @@ actor FreeTranslateService {
         startedAt: Date,
         timeout: TimeInterval = 8
     ) async throws -> TranslationResult {
-        let chunks = splitTextByMaxLength(text, maxCharacters: 900, maxUTF8Bytes: 1800)
+        let chunks = Self.splitTextByMaxLength(text, maxCharacters: 900, maxUTF8Bytes: 1800)
         var outputs: [String] = []
         var dictEntries: [DictionaryEntry] = []
         var detectedLabel: String?
@@ -187,7 +187,7 @@ actor FreeTranslateService {
         let pair = sourceCode == targetCode ? "autodetect|\(targetCode)" : "\(sourceCode)|\(targetCode)"
 
         // MyMemory 单次接口严格限制 500 字符/字节，按 420 UTF-8 字节安全切块
-        let chunks = splitTextByMaxLength(text, maxCharacters: 380, maxUTF8Bytes: 420)
+        let chunks = Self.splitTextByMaxLength(text, maxCharacters: 380, maxUTF8Bytes: 420)
         var outputs: [String] = []
 
         for chunk in chunks {
@@ -259,7 +259,7 @@ actor FreeTranslateService {
 
     // MARK: - 语义分段器（优先按段落、句号、逗号切分，绝不截断文字）
 
-    private func splitTextByMaxLength(_ text: String, maxCharacters: Int, maxUTF8Bytes: Int) -> [String] {
+    nonisolated static func splitTextByMaxLength(_ text: String, maxCharacters: Int, maxUTF8Bytes: Int) -> [String] {
         if text.count <= maxCharacters && text.utf8.count <= maxUTF8Bytes {
             return [text]
         }
@@ -308,7 +308,7 @@ actor FreeTranslateService {
         return chunks.isEmpty ? [text] : chunks
     }
 
-    private func splitOversizedParagraph(_ paragraph: String, maxCharacters: Int, maxUTF8Bytes: Int) -> [String] {
+    private nonisolated static func splitOversizedParagraph(_ paragraph: String, maxCharacters: Int, maxUTF8Bytes: Int) -> [String] {
         let separators: Set<Character> = ["。", "！", "？", ".", "!", "?", "；", ";", "，", ","]
         var result: [String] = []
         var buffer = ""

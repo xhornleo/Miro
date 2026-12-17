@@ -365,14 +365,15 @@ private struct PersistedSettings: Codable {
     var panelPositionMode: PanelPositionMode = .nearCursor
     var selectionOrbEnabled: Bool = true
     var selectionOrbHoverTrigger: Bool = true
+    var hasLaunchedBefore: Bool = false
     var togglePanelShortcut: HotKeyShortcut = .defaultTogglePanel
     var selectionTranslateShortcut: HotKeyShortcut = .defaultSelectionTranslate
     var customModels: [CustomModelConfig] = []
 
     enum CodingKeys: String, CodingKey {
         case selectedEngine, freeProvider, sourceLanguage, targetLanguage, glassAppearance, colorMode
-        case prismTheme, panelPositionMode, selectionOrbEnabled
-        case selectionOrbHoverTrigger, togglePanelShortcut, selectionTranslateShortcut, customModels
+        case prismTheme, panelPositionMode, selectionOrbEnabled, selectionOrbHoverTrigger
+        case hasLaunchedBefore, togglePanelShortcut, selectionTranslateShortcut, customModels
     }
 
     init() {}
@@ -389,6 +390,7 @@ private struct PersistedSettings: Codable {
         panelPositionMode = (try? c.decode(PanelPositionMode.self, forKey: .panelPositionMode)) ?? .nearCursor
         selectionOrbEnabled = (try? c.decode(Bool.self, forKey: .selectionOrbEnabled)) ?? true
         selectionOrbHoverTrigger = (try? c.decode(Bool.self, forKey: .selectionOrbHoverTrigger)) ?? true
+        hasLaunchedBefore = (try? c.decode(Bool.self, forKey: .hasLaunchedBefore)) ?? false
         togglePanelShortcut = (try? c.decode(HotKeyShortcut.self, forKey: .togglePanelShortcut)) ?? .defaultTogglePanel
         selectionTranslateShortcut = (try? c.decode(HotKeyShortcut.self, forKey: .selectionTranslateShortcut)) ?? .defaultSelectionTranslate
         customModels = (try? c.decode([CustomModelConfig].self, forKey: .customModels)) ?? []
@@ -414,6 +416,7 @@ final class AppSettings: ObservableObject {
     @Published var panelPositionMode: PanelPositionMode = .nearCursor { didSet { save() } }
     @Published var selectionOrbEnabled: Bool = true { didSet { save() } }
     @Published var selectionOrbHoverTrigger: Bool = true { didSet { save() } }
+    @Published var hasLaunchedBefore: Bool = false { didSet { save() } }
     @Published var togglePanelShortcut: HotKeyShortcut = .defaultTogglePanel { didSet { save() } }
     @Published var selectionTranslateShortcut: HotKeyShortcut = .defaultSelectionTranslate { didSet { save() } }
     @Published var customModels: [CustomModelConfig] = [] {
@@ -513,6 +516,7 @@ final class AppSettings: ObservableObject {
         panelPositionMode = decoded.panelPositionMode
         selectionOrbEnabled = decoded.selectionOrbEnabled
         selectionOrbHoverTrigger = decoded.selectionOrbHoverTrigger
+        hasLaunchedBefore = decoded.hasLaunchedBefore
         togglePanelShortcut = decoded.togglePanelShortcut
         selectionTranslateShortcut = decoded.selectionTranslateShortcut
         customModels = decoded.customModels.map { model in
@@ -545,6 +549,7 @@ final class AppSettings: ObservableObject {
         payload.panelPositionMode = panelPositionMode
         payload.selectionOrbEnabled = selectionOrbEnabled
         payload.selectionOrbHoverTrigger = selectionOrbHoverTrigger
+        payload.hasLaunchedBefore = hasLaunchedBefore
         payload.togglePanelShortcut = togglePanelShortcut
         payload.selectionTranslateShortcut = selectionTranslateShortcut
         payload.customModels = customModels

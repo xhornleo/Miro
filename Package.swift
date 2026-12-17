@@ -20,7 +20,16 @@ let package = Package(
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("Carbon"),
-                .linkedFramework("AVFoundation")
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("ServiceManagement")
+            ]
+        ),
+        .testTarget(
+            name: "MiroTests",
+            dependencies: ["Miro"],
+            path: "Tests/MiroTests",
+            swiftSettings: [
+                .swiftLanguageMode(.v5)
             ]
         )
     ]

@@ -3,11 +3,15 @@ import Combine
 import Foundation
 
 @MainActor
-final class HotKeyManager {
+final class HotKeyManager: ObservableObject {
     enum Action: UInt32 {
         case selectionTranslate = 1
         case togglePanel = 2
     }
+
+    static weak var active: HotKeyManager?
+
+    @Published private(set) var conflictWarning: String?
 
     private var eventHandlerRef: EventHandlerRef?
     private var hotKeyRefs: [EventHotKeyRef?] = []
@@ -17,6 +21,7 @@ final class HotKeyManager {
     init(settings: AppSettings? = nil, onTrigger: @escaping (Action) -> Void) {
         let resolvedSettings = settings ?? AppSettings.shared
         self.onTrigger = onTrigger
+        Self.active = self
         installHandler()
         reload(
             toggle: resolvedSettings.togglePanelShortcut,
@@ -46,8 +51,14 @@ final class HotKeyManager {
 
     func reload(toggle: HotKeyShortcut, selection: HotKeyShortcut) {
         unregisterAll()
-        register(keyCode: toggle.keyCode, modifiers: toggle.carbonModifiers, id: Action.togglePanel.rawValue)
-        register(keyCode: selection.keyCode, modifiers: selection.carbonModifiers, id: Action.selectionTranslate.rawValue)
+        var failures: [String] = []
+        if !register(keyCode: toggle.keyCode, modifiers: toggle.carbonModifiers, id: Action.togglePanel.rawValue) {
+            failures.append("唤出面板 \(toggle.compactLabel)")
+        }
+        if !register(keyCode: selection.keyCode, modifiers: selection.carbonModifiers, id: Action.selectionTranslate.rawValue) {
+            failures.append("划词翻译 \(selection.compactLabel)")
+        }
+        conflictWarning = failures.isEmpty ? nil : "快捷键注册失败，可能已被系统或其他应用占用：\(failures.joined(separator: "、"))"
     }
 
     func suspendTemporarily() {
@@ -106,15 +117,18 @@ final class HotKeyManager {
         )
     }
 
-    private func register(keyCode: UInt32, modifiers: UInt32, id: UInt32) {
+    @discardableResult
+    private func register(keyCode: UInt32, modifiers: UInt32, id: UInt32) -> Bool {
         var ref: EventHotKeyRef?
         let signature = OSType(0x4D49524F) // 'MIRO'
         let hotKeyID = EventHotKeyID(signature: signature, id: id)
         let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
         if status == noErr {
             hotKeyRefs.append(ref)
+            return true
         } else {
             print("[Miro] Failed to register hotkey id=\(id), status=\(status)")
+            return false
         }
     }
 }

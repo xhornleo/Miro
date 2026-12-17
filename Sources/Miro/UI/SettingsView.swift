@@ -4,10 +4,12 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
+    @ObservedObject private var launchManager = LaunchAtLoginManager.shared
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: SettingsTab = .engines
     @State private var accessibilityGranted: Bool = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
+    @State private var hotKeyConflictMessage: String?
     @State private var editingModel: CustomModelConfig?
     @State private var isCreatingNewModel = false
     @Namespace private var navNS
@@ -116,6 +118,7 @@ struct SettingsView: View {
         .frame(width: 700, height: 550)
         .onAppear {
             accessibilityGranted = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
+            launchManager.refresh()
         }
     }
 
@@ -423,7 +426,12 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    HotKeyRecorderButton(shortcut: $settings.togglePanelShortcut, theme: theme)
+                    HotKeyRecorderButton(
+                        shortcut: $settings.togglePanelShortcut,
+                        conflictingShortcut: settings.selectionTranslateShortcut,
+                        onConflict: { msg in hotKeyConflictMessage = msg },
+                        theme: theme
+                    )
                 }
 
                 Divider().opacity(0.25)
@@ -437,19 +445,37 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    HotKeyRecorderButton(shortcut: $settings.selectionTranslateShortcut, theme: theme)
+                    HotKeyRecorderButton(
+                        shortcut: $settings.selectionTranslateShortcut,
+                        conflictingShortcut: settings.togglePanelShortcut,
+                        onConflict: { msg in hotKeyConflictMessage = msg },
+                        theme: theme
+                    )
+                }
+
+                if let warning = hotKeyConflictMessage ?? HotKeyManager.active?.conflictWarning {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
+                        Text(warning)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.top, 2)
                 }
             }
             .padding(16)
             .background(glassSubCardBackground(highlighted: false))
 
-            // 划词悬浮触发光珠与双击复制设置
+            // 划词悬浮触发光珠与开机自启设置
             VStack(spacing: 12) {
                 Toggle(isOn: $settings.selectionOrbEnabled) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("划词后显示悬浮棱镜光珠")
                             .font(.system(size: 13, weight: .semibold))
-                        Text("在网页或文档中拖选、双击选词后，光标旁浮现一枚微型棱镜触发珠")
+                        Text("在网页或文档中拖选、双击选词后，光标旁浮现一枚微型触发珠，也可在菜单栏随时开关")
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     }
@@ -468,6 +494,30 @@ struct SettingsView: View {
                         }
                     }
                     .toggleStyle(.switch)
+                }
+
+                Divider().opacity(0.22)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(isOn: Binding(
+                        get: { launchManager.isEnabled },
+                        set: { launchManager.setEnabled($0) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("开机自动启动 Miro")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("登录 macOS 后静默常驻右上角状态栏，不弹窗打扰")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .toggleStyle(.switch)
+
+                    if let msg = launchManager.statusMessage {
+                        Text(msg)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
+                    }
                 }
             }
             .padding(16)
