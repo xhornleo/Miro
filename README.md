@@ -1,29 +1,55 @@
+<div align="center">
+
+<img src="assets/AppIcon_1024.png" width="112" height="112" alt="Miro Icon" />
+
 # Miro
 
-面向 macOS 26+ 的极简悬浮翻译工具，采用苹果原生 Liquid Glass 设计语言。
+**A quiet, native Liquid Glass translator for macOS.**
 
-## 核心特性
+*Languages, reflected with optical clarity.*
 
-- **原生液态玻璃界面**：透明多浮岛结构，支持标准液态玻璃与极清透明玻璃两种质感，完整适配浅色与深色模式。
-- **双引擎翻译**：默认内置免费翻译开箱即用，支持大段文本自动分段；支持接入任意 OpenAI 兼容接口的第三方大模型流式输出，查单词自动结构化展示词性与释义标签。
-- **多语言自动识别**：支持中、英、日、韩、法、德自动识别、源/目标语言独立切换、一键双向快速交换与同语种防撞车避让。
-- **无打扰取词交互**：支持可自定义的全局唤出与划词直译快捷键，支持网页与文档划词浮现微型光珠、鼠标悬停自动无痕取词翻译，并自动过滤访达目录双击与普通控件误触。
-- **对称双语动作栏**：底部对称双子胶囊同时支持源语言与目标语言的复制和语音朗读。
+<br />
 
-## 环境要求
+<img src="assets/showcase/hero.jpg" alt="Miro Floating Multi-Island Liquid Glass Interface" width="100%" />
 
-- macOS 26.0 及以上
-- Xcode 26 及以上与 Swift 6 工具链
+</div>
 
-## 构建与打包
+<br />
 
-```bash
-./scripts/build_app.sh release
-open build/Miro.app
-```
+## Philosophy
 
-打包脚本会自动生成应用图标 `AppIcon.icns`、校验 `Info.plist`，并优先使用本机已有的 `Apple Development` 证书签名，便于系统持久记住辅助功能权限。
+Most translation tools crowd your screen with rigid boxes, dense toolbars, and dozens of engines you never touch. **Miro** strips translation down to pure intent: select or type, read the meaning, and stay in flow.
 
-## 配置文件路径
+Built natively in Swift and SwiftUI for **macOS 26+**, Miro embraces Apple's **Liquid Glass** material language—floating as detached, light-refracting glass islands directly over your workspace.
 
-本地模型配置与偏好设置保存在 `~/Library/Application Support/Miro/config.json`，文件权限为 `0600`，不会写入代码仓库。
+---
+
+## Highlights
+
+### Floating Multi-Island Liquid Glass
+- **Detached Glass Architecture**: A compact top control pill, a borderless editorial translation crystal, and symmetrical floating action capsules—separated by real air gaps so your wallpaper and documents breathe through.
+- **Fluid Two-State Morphing**: Summon Miro as a sleek 58pt quick-input capsule; submit text and watch it unfold smoothly into a full translation canvas with adaptive typography.
+- **Light & Dark Harmony**: Tuned optical rim highlights, contrast ratios, and glass translucency across both Light Mode and Dark Mode, with **Regular** and **Clear** glass styles plus four subtle refractive accent themes.
+
+<div align="center">
+  <img src="assets/showcase/modes.jpg" alt="Miro Light and Dark Mode Harmony" width="100%" />
+</div>
+
+### Effortless Capture & Flow
+- **Hover-to-Translate Orb**: Select text in browsers, PDFs, or editors and a tiny refractive lens orb appears beside your cursor—glide over it to capture and translate without polluting your clipboard. Smart UI inspection automatically ignores Finder folder clicks, buttons, and non-text surfaces.
+- **Global Custom Hotkeys**: Record your own shortcuts for toggling the floating panel (auto-focused for instant typing) and direct selection translation, with automatic conflict detection.
+- **Silent Menu Bar Companion**: Lives quietly in the menu bar with a custom dual-lens template icon, one-click toggle to pause the selection orb, single-instance protection, and native Launch at Login support.
+
+### Free & Bring-Your-Own AI
+- **Zero-Config Free Translation**: Ready out of the box with automatic long-text semantic chunking and instant dictionary part-of-speech tags for single-word lookups.
+- **Any OpenAI-Compatible Model**: Connect DeepSeek, OpenRouter, Gemini, SiliconFlow, local Ollama, or any custom endpoint with live token-by-token streaming and structured word formatting.
+- **Smart Language Detection & Instant Swap**: Automatically detects Chinese, English, Japanese, Korean, French, and German—including mixed-language technical text—prevents same-language translation collisions, and supports one-click bidirectional swap.
+
+### Symmetrical Dual-Language Actions
+- **Twin Floating Pills**: Perfectly mirrored copy and speech capsules sit beneath the translation card, supporting both source and target languages with zero visual clutter and real-time voice playback feedback.
+
+---
+
+<div align="center">
+  <sub>Designed for macOS 26+ · Crafted with Swift, SwiftUI, and native Liquid Glass</sub>
+</div>
