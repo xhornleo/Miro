@@ -774,15 +774,6 @@ private struct ModelEditorGlassModal: View {
         colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10)
     }
 
-    private var effectiveModalGlassStyle: Glass {
-        if colorScheme == .light {
-            return settings.glassAppearance == .regular
-                ? .regular.tint(Color.white.opacity(0.72))
-                : .clear.tint(Color.white.opacity(0.42))
-        }
-        return settings.glassAppearance.swiftUIGlass
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {

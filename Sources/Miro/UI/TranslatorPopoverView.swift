@@ -173,7 +173,7 @@ struct TranslatorPopoverView: View {
                             .frame(width: 5.5, height: 5.5)
                         Text(settings.activeEngineDisplayName)
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(colorScheme == .light ? .primary.opacity(0.78) : .secondary)
+                            .foregroundStyle(colorScheme == .light ? Color.primary.opacity(0.78) : Color.secondary)
                             .lineLimit(1)
                     }
                     .padding(.horizontal, 10)
@@ -192,7 +192,7 @@ struct TranslatorPopoverView: View {
                 Button(action: onOpenSettings) {
                     Image(systemName: "slider.horizontal.3")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(colorScheme == .light ? .primary.opacity(0.68) : .secondary)
+                        .foregroundStyle(colorScheme == .light ? Color.primary.opacity(0.68) : Color.secondary)
                         .frame(width: 28, height: 28)
                         .contentShape(Circle())
                 }
