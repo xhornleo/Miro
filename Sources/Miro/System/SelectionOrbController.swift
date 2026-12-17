@@ -39,11 +39,12 @@ final class HoverTrackingView: NSView {
     }
 }
 
-/// 划词后在鼠标旁浮现的微型液态棱镜触发光珠：仅在真正选中文本时出现，彻底过滤 Finder 双击目录、桌面拖框与普通控件点击
+/// 划词后在鼠标旁浮现的微型液态棱镜触发光珠：严格校验确实存在选中文本后才出现，杜绝滑条、滚动条、目录、按钮等一切误触
 @MainActor
 final class SelectionOrbController {
     private let settings: AppSettings
-    private let onTriggerCapture: () -> Void
+    private let selectionManager: SelectionCaptureManager
+    private let onTriggerWithText: (String) -> Void
 
     private var orbPanel: NSPanel?
     private var trackingView: HoverTrackingView?
@@ -57,13 +58,14 @@ final class SelectionOrbController {
     private var mouseDownLocation: NSPoint?
     private var mouseDownTime: Date = .distantPast
     private var orbCenterLocation: NSPoint = .zero
+    private var cachedSelectedText: String?
+    private var verifyTask: Task<Void, Never>?
     private var autoDismissTask: Task<Void, Never>?
     private var hoverTriggerTask: Task<Void, Never>?
     private var isHovered: Bool = false
 
     private let panelSize: CGFloat = 46
 
-    /// 不需要划词浮标的系统/文件管理类应用
     private static let ignoredBundleIDs: Set<String> = [
         "com.apple.finder",
         "com.apple.dock",
@@ -74,7 +76,7 @@ final class SelectionOrbController {
         "com.apple.notificationcenterui"
     ]
 
-    /// 命中这些非文本控件角色时绝不弹出浮标（例如按钮、图标、目录行、侧边栏、滚动条、窗口框架）
+    /// 命中这些非文本控件角色时立刻否决，绝不触发探测或浮标（滑条、滑块指示器、滚动条、按钮、目录行等）
     private static let nonTextAXRoles: Set<String> = [
         "AXButton",
         "AXCheckBox",
@@ -94,6 +96,8 @@ final class SelectionOrbController {
         "AXList",
         "AXBrowser",
         "AXSlider",
+        "AXValueIndicator",
+        "AXIncrementor",
         "AXScrollBar",
         "AXSplitGroup",
         "AXSplitter",
@@ -103,9 +107,42 @@ final class SelectionOrbController {
         "AXDisclosureTriangle"
     ]
 
-    init(settings: AppSettings? = nil, onTriggerCapture: @escaping () -> Void) {
+    /// 允许在 AX 无法直读选区时执行无痕复制验真的阅读/浏览器/文档应用列表
+    private static let silentProbeAllowlist: [String] = [
+        "com.google.Chrome",
+        "com.apple.Safari",
+        "company.thebrowser.Browser",
+        "app.zen-browser",
+        "com.kagi.kagimacOS",
+        "com.microsoft.edgemac",
+        "org.mozilla.firefox",
+        "com.brave.Browser",
+        "com.operasoftware.Opera",
+        "com.vivaldi.Vivaldi",
+        "com.electron",
+        "com.microsoft.VSCode",
+        "com.todesktop",
+        "com.jetbrains",
+        "md.obsidian",
+        "notion.id",
+        "com.larksuite",
+        "com.bytedance.feishu",
+        "com.tinyspeck.slackmacgap",
+        "com.hnc.Discord",
+        "ru.keepcoder.Telegram",
+        "com.apple.Preview",
+        "com.apple.Notes",
+        "com.tencent.xinWeChat"
+    ]
+
+    init(
+        settings: AppSettings? = nil,
+        selectionManager: SelectionCaptureManager,
+        onTriggerWithText: @escaping (String) -> Void
+    ) {
         self.settings = settings ?? AppSettings.shared
-        self.onTriggerCapture = onTriggerCapture
+        self.selectionManager = selectionManager
+        self.onTriggerWithText = onTriggerWithText
         installMonitors()
     }
 
@@ -117,9 +154,11 @@ final class SelectionOrbController {
     }
 
     func hide() {
+        verifyTask?.cancel()
         autoDismissTask?.cancel()
         hoverTriggerTask?.cancel()
         isHovered = false
+        cachedSelectedText = nil
         guard let panel = orbPanel, panel.isVisible else { return }
         panel.orderOut(nil)
         panel.alphaValue = 1
@@ -135,6 +174,7 @@ final class SelectionOrbController {
                 if let panel = self.orbPanel, panel.isVisible, !panel.frame.contains(loc) {
                     self.hide()
                 }
+                self.verifyTask?.cancel()
                 self.mouseDownLocation = loc
                 self.mouseDownTime = Date()
             }
@@ -163,14 +203,12 @@ final class SelectionOrbController {
         guard settings.selectionOrbEnabled else { return }
         guard !NSApp.isActive else { return }
 
-        // 按住 Command / Option / Control 修饰键的操作（例如多选、画布缩放、跳定义）不触发划词浮标
         let blockingMods = event.modifierFlags.intersection([.command, .option, .control])
         if !blockingMods.isEmpty {
             mouseDownLocation = nil
             return
         }
 
-        // 1. 过滤 Finder、Dock、系统设置等非阅读场景，杜绝双击打开目录或桌面框选误弹
         if let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
            Self.ignoredBundleIDs.contains(frontBundle) {
             mouseDownLocation = nil
@@ -200,125 +238,73 @@ final class SelectionOrbController {
             }
         }
 
-        // 2. 使用 Accessibility 核验鼠标落点元素与选中状态，过滤目录行/图标/按钮/空白区域双击与拖动
-        guard shouldShowOrbForCurrentSelection(at: upLoc, isDoubleClick: isDoubleClickWord) else {
+        // 先快速排查起点与终点是否落在滑条、滚动条、按钮等非文本控件上
+        if let downLoc, isHitPointNonTextControl(at: downLoc) {
+            return
+        }
+        if isHitPointNonTextControl(at: upLoc) {
             return
         }
 
-        showOrb(near: upLoc)
+        let frontBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        let allowSilentCopy = Self.silentProbeAllowlist.contains {
+            frontBundleID.localizedCaseInsensitiveContains($0)
+        }
+
+        // 严格验真：必须实打实拿到非空选中文本，才允许弹出浮标！
+        verifyTask?.cancel()
+        verifyTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            // 给目标应用一点极短时间完成双击/拖选高亮提交
+            try? await Task.sleep(for: .milliseconds(35))
+            guard !Task.isCancelled, !NSApp.isActive else { return }
+
+            guard let verifiedText = await self.selectionManager.verifyRealSelectedText(
+                at: upLoc,
+                allowSilentCopyProbe: allowSilentCopy
+            ), !verifiedText.isEmpty else {
+                return
+            }
+
+            guard !Task.isCancelled, !NSApp.isActive else { return }
+            self.cachedSelectedText = verifiedText
+            self.showOrb(near: upLoc)
+        }
     }
 
-    /// 检查当前光标落点与焦点元素是否真的是文本选区，彻底杜绝非文本场景误弹
-    private func shouldShowOrbForCurrentSelection(at cocoaPoint: NSPoint, isDoubleClick: Bool) -> Bool {
-        guard SelectionCaptureManager.hasAccessibilityPermission(prompt: false) else {
+    private func isHitPointNonTextControl(at cocoaPoint: NSPoint) -> Bool {
+        guard SelectionCaptureManager.hasAccessibilityPermission(prompt: false),
+              let mainScreenHeight = NSScreen.screens.first?.frame.height else {
             return false
         }
 
         let systemWide = AXUIElementCreateSystemWide()
-
-        // 情况 A：直接读到了焦点元素的真实选中文本 -> 100% 是有效划词
-        if let selected = readSelectedText(from: systemWide), !selected.isEmpty {
-            return true
-        }
-
-        // 情况 B：检查鼠标落点正下方的 UI 元素角色（将 Cocoa 左下坐标系转为 Quartz 左上坐标系）
-        if let mainScreenHeight = NSScreen.screens.first?.frame.height {
-            let quartzPoint = CGPoint(x: cocoaPoint.x, y: mainScreenHeight - cocoaPoint.y)
-            var hitRef: AXUIElement?
-            if AXUIElementCopyElementAtPosition(systemWide, Float(quartzPoint.x), Float(quartzPoint.y), &hitRef) == .success,
-               let hitElement = hitRef {
-                if let role = readStringAttribute(hitElement, attribute: kAXRoleAttribute as CFString) {
-                    if Self.nonTextAXRoles.contains(role) {
-                        return false
-                    }
-                    // 对双击动作要求更严格：必须落在文本/网页区域（防止在普通画布或文件列表空白处双击误弹）
-                    if isDoubleClick {
-                        let textLikeRoles: Set<String> = [
-                            "AXStaticText", "AXTextArea", "AXTextField", "AXWebArea", "AXLink", "AXHeading", "AXGroup"
-                        ]
-                        if !textLikeRoles.contains(role) {
-                            return false
-                        }
-                    }
-                }
-
-                // 若落点元素本身支持 kAXSelectedTextAttribute 但内容为空，说明并未真正选中任何文字
-                var selectedRef: CFTypeRef?
-                if AXUIElementCopyAttributeValue(hitElement, kAXSelectedTextAttribute as CFString, &selectedRef) == .success {
-                    let sel = (selectedRef as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    return !sel.isEmpty
-                }
-            }
-        }
-
-        // 情况 C：Chrome / Electron 等网页引擎不暴露逐节点 kAXSelectedTextAttribute 时，检查焦点元素角色
-        var focusedRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-           let focused = focusedRef {
-            let focusedEl = focused as! AXUIElement
-            if let role = readStringAttribute(focusedEl, attribute: kAXRoleAttribute as CFString),
-               Self.nonTextAXRoles.contains(role) {
-                return false
-            }
-        }
-
-        // 仅允许浏览器/文档阅读器/常见文本应用走无 AXSelectedText 兜底
-        guard let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else {
+        let quartzPoint = CGPoint(x: cocoaPoint.x, y: mainScreenHeight - cocoaPoint.y)
+        var hitRef: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(systemWide, Float(quartzPoint.x), Float(quartzPoint.y), &hitRef) == .success,
+              let hitElement = hitRef else {
             return false
         }
-        let webAndEditorAllowlist = [
-            "com.google.Chrome",
-            "com.apple.Safari",
-            "company.thebrowser.Browser",
-            "app.zen-browser",
-            "com.kagi.kagimacOS",
-            "com.microsoft.edgemac",
-            "org.mozilla.firefox",
-            "com.brave.Browser",
-            "com.operasoftware.Opera",
-            "com.vivaldi.Vivaldi",
-            "com.electron",
-            "com.microsoft.VSCode",
-            "com.todesktop",
-            "com.jetbrains",
-            "dev.warp.Warp-Stable",
-            "com.mitchellh.ghostty",
-            "com.googlecode.iterm2",
-            "com.apple.Terminal",
-            "md.obsidian",
-            "notion.id",
-            "com.larksuite",
-            "com.bytedance.feishu",
-            "com.tinyspeck.slackmacgap",
-            "com.hnc.Discord",
-            "ru.keepcoder.Telegram",
-            "com.apple.Preview",
-            "com.apple.Notes",
-            "com.tencent.xinWeChat"
-        ]
-        return webAndEditorAllowlist.contains(where: { bundleID.localizedCaseInsensitiveContains($0) })
-    }
 
-    private func readSelectedText(from systemWide: AXUIElement) -> String? {
-        var focusedRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-              let focusedRef else {
-            return nil
+        // 检查落点元素及直接父级角色，拦截嵌套在滑条里的 thumb/knob 子元素
+        var current: AXUIElement? = hitElement
+        for _ in 0..<3 {
+            guard let el = current else { break }
+            var roleRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleRef) == .success,
+               let role = roleRef as? String,
+               Self.nonTextAXRoles.contains(role) {
+                return true
+            }
+            var parentRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(el, kAXParentAttribute as CFString, &parentRef) == .success,
+                  let parentRef else {
+                break
+            }
+            current = (parentRef as! AXUIElement)
         }
-        let element = focusedRef as! AXUIElement
-        var selectedRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selectedRef) == .success,
-              let text = selectedRef as? String else {
-            return nil
-        }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
-    }
 
-    private func readStringAttribute(_ element: AXUIElement, attribute: CFString) -> String? {
-        var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute, &ref) == .success else { return nil }
-        return ref as? String
+        return false
     }
 
     private func handleGlobalMouseMoved() {
@@ -350,7 +336,7 @@ final class SelectionOrbController {
     private func scheduleHoverFire() {
         hoverTriggerTask?.cancel()
         hoverTriggerTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(95))
+            try? await Task.sleep(for: .milliseconds(90))
             guard !Task.isCancelled, let self, self.isHovered else { return }
             self.triggerNow()
         }
@@ -368,8 +354,11 @@ final class SelectionOrbController {
     }
 
     private func triggerNow() {
+        let text = cachedSelectedText
         hide()
-        onTriggerCapture()
+        if let text, !text.isEmpty {
+            onTriggerWithText(text)
+        }
     }
 
     // MARK: - Orb Panel Presentation
@@ -471,17 +460,17 @@ private struct SelectionTriggerOrbView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        ZStack {
+        let baseGlass: Glass = colorScheme == .light
+            ? (settings.glassAppearance == .regular ? .regular.tint(Color.white.opacity(0.68)) : .clear.tint(Color.white.opacity(0.38)))
+            : settings.glassAppearance.swiftUIGlass
+
+        return ZStack {
             if isHovered {
                 Circle()
                     .fill(settings.prismTheme.primaryColor.opacity(0.32))
                     .frame(width: 36, height: 36)
                     .blur(radius: 4)
             }
-
-            let baseGlass: Glass = colorScheme == .light
-                ? (settings.glassAppearance == .regular ? .regular.tint(Color.white.opacity(0.62)) : .clear.tint(Color.white.opacity(0.34)))
-                : settings.glassAppearance.swiftUIGlass
 
             MiroLensMark(
                 primaryColor: settings.prismTheme.primaryColor,
@@ -499,8 +488,8 @@ private struct SelectionTriggerOrbView: View {
                 Circle()
                     .strokeBorder(
                         colorScheme == .dark
-                            ? Color.white.opacity(isHovered ? 0.55 : 0.26)
-                            : Color.black.opacity(isHovered ? 0.16 : 0.10),
+                            ? Color.white.opacity(isHovered ? 0.55 : 0.28)
+                            : Color.white.opacity(isHovered ? 0.85 : 0.65),
                         lineWidth: 0.75
                     )
             )

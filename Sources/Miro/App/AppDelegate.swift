@@ -70,10 +70,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.settingsWindowController.show()
         }
 
-        selectionManager = SelectionCaptureManager()
+        let captureManager = SelectionCaptureManager()
+        selectionManager = captureManager
 
-        selectionOrbController = SelectionOrbController(settings: settings) { [weak self] in
-            self?.handleCaptureAndTranslate()
+        selectionOrbController = SelectionOrbController(
+            settings: settings,
+            selectionManager: captureManager
+        ) { [weak self] verifiedText in
+            self?.panelController.showNearCursorAndTranslate(text: verifiedText, showAccessibilityHint: false)
         }
 
         hotKeyManager = HotKeyManager(settings: settings) { [weak self] action in
