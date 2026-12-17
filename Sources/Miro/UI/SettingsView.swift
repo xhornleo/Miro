@@ -31,6 +31,15 @@ struct SettingsView: View {
 
     private var theme: PrismAccentTheme { settings.prismTheme }
 
+    private var effectiveModalGlassStyle: Glass {
+        if colorScheme == .light {
+            return settings.glassAppearance == .regular
+                ? .regular.tint(Color.white.opacity(0.72))
+                : .clear.tint(Color.white.opacity(0.42))
+        }
+        return settings.glassAppearance.swiftUIGlass
+    }
+
     var body: some View {
         ZStack {
             // 主工作台
@@ -92,7 +101,7 @@ struct SettingsView: View {
                     initialModel: draft,
                     isNew: isCreatingNewModel,
                     theme: theme,
-                    glassStyle: settings.glassAppearance.swiftUIGlass,
+                    glassStyle: effectiveModalGlassStyle,
                     onSave: { saved, setAsActive in
                         if isCreatingNewModel {
                             settings.addModel(saved, selectImmediately: setAsActive)
@@ -765,6 +774,15 @@ private struct ModelEditorGlassModal: View {
         colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10)
     }
 
+    private var effectiveModalGlassStyle: Glass {
+        if colorScheme == .light {
+            return settings.glassAppearance == .regular
+                ? .regular.tint(Color.white.opacity(0.72))
+                : .clear.tint(Color.white.opacity(0.42))
+        }
+        return settings.glassAppearance.swiftUIGlass
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
@@ -943,7 +961,11 @@ final class SettingsWindowController {
         let glass = NSGlassEffectView(frame: window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 700, height: 550))
         glass.autoresizingMask = [.width, .height]
         glass.cornerRadius = 24
-        glass.style = AppSettings.shared.glassAppearance == .regular ? .regular : .clear
+        Self.applyGlassAppearance(
+            to: glass,
+            style: AppSettings.shared.glassAppearance,
+            colorMode: AppSettings.shared.colorMode
+        )
 
         let host = NSHostingView(rootView: SettingsView(settings: .shared))
         host.frame = glass.bounds
@@ -955,16 +977,40 @@ final class SettingsWindowController {
         window.contentView = glass
         window.center()
 
-        AppSettings.shared.$glassAppearance
-            .receive(on: RunLoop.main)
-            .sink { [weak glass] appearance in
-                glass?.style = appearance == .regular ? .regular : .clear
-            }
-            .store(in: &cancellables)
+        Publishers.CombineLatest(
+            AppSettings.shared.$glassAppearance,
+            AppSettings.shared.$colorMode
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak glass] appearance, mode in
+            guard let glass else { return }
+            Self.applyGlassAppearance(to: glass, style: appearance, colorMode: mode)
+        }
+        .store(in: &cancellables)
 
         self.window = window
         self.glassView = glass
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private static func applyGlassAppearance(
+        to glass: NSGlassEffectView,
+        style: GlassAppearance,
+        colorMode: AppColorMode
+    ) {
+        glass.style = style == .regular ? .regular : .clear
+        let isLight: Bool
+        switch colorMode {
+        case .light:
+            isLight = true
+        case .dark:
+            isLight = false
+        case .system:
+            isLight = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) != .darkAqua
+        }
+        glass.tintColor = isLight
+            ? NSColor.white.withAlphaComponent(style == .regular ? 0.62 : 0.34)
+            : nil
     }
 }

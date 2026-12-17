@@ -74,8 +74,8 @@ struct SubmittableTextView: NSViewRepresentable {
 
         if textView.string != text {
             textView.string = text
-            textView.needsDisplay = true
         }
+        textView.needsDisplay = true
 
         if context.coordinator.lastFocusToken != shouldFocusToken {
             context.coordinator.lastFocusToken = shouldFocusToken
@@ -142,9 +142,13 @@ final class CustomInputTextView: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         if string.isEmpty && !placeholderString.isEmpty {
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let placeholderColor = isDark
+                ? NSColor.white.withAlphaComponent(0.46)
+                : NSColor.black.withAlphaComponent(0.42)
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: font ?? NSFont.systemFont(ofSize: 15.5),
-                .foregroundColor: NSColor.secondaryLabelColor.withAlphaComponent(0.68)
+                .foregroundColor: placeholderColor
             ]
             let inset = textContainerInset
             let rect = NSRect(

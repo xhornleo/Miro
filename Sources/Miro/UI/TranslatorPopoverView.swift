@@ -25,7 +25,14 @@ struct TranslatorPopoverView: View {
     }
 
     private var theme: PrismAccentTheme { settings.prismTheme }
-    private var glassStyle: Glass { settings.glassAppearance.swiftUIGlass }
+    private var glassStyle: Glass {
+        if colorScheme == .light {
+            return settings.glassAppearance == .regular
+                ? .regular.tint(Color.white.opacity(0.68))
+                : .clear.tint(Color.white.opacity(0.38))
+        }
+        return settings.glassAppearance.swiftUIGlass
+    }
     private var isCustomEngine: Bool {
         if case .custom = settings.selectedEngine { return true }
         return false
@@ -166,7 +173,7 @@ struct TranslatorPopoverView: View {
                             .frame(width: 5.5, height: 5.5)
                         Text(settings.activeEngineDisplayName)
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(colorScheme == .light ? .primary.opacity(0.78) : .secondary)
                             .lineLimit(1)
                     }
                     .padding(.horizontal, 10)
@@ -175,7 +182,7 @@ struct TranslatorPopoverView: View {
                         Capsule().fill(
                             activeDrawer == .engine
                                 ? theme.primaryColor.opacity(0.16)
-                                : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                                : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
                         )
                     )
                 }
@@ -185,7 +192,7 @@ struct TranslatorPopoverView: View {
                 Button(action: onOpenSettings) {
                     Image(systemName: "slider.horizontal.3")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(colorScheme == .light ? .primary.opacity(0.68) : .secondary)
                         .frame(width: 28, height: 28)
                         .contentShape(Circle())
                 }

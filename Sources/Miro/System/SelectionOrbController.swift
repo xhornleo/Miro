@@ -479,6 +479,10 @@ private struct SelectionTriggerOrbView: View {
                     .blur(radius: 4)
             }
 
+            let baseGlass: Glass = colorScheme == .light
+                ? (settings.glassAppearance == .regular ? .regular.tint(Color.white.opacity(0.62)) : .clear.tint(Color.white.opacity(0.34)))
+                : settings.glassAppearance.swiftUIGlass
+
             MiroLensMark(
                 primaryColor: settings.prismTheme.primaryColor,
                 secondaryColor: settings.prismTheme.secondaryColor,
@@ -487,8 +491,8 @@ private struct SelectionTriggerOrbView: View {
             .frame(width: 32, height: 32)
             .glassEffect(
                 isHovered
-                    ? settings.glassAppearance.swiftUIGlass.tint(settings.prismTheme.primaryColor.opacity(0.24))
-                    : settings.glassAppearance.swiftUIGlass,
+                    ? baseGlass.tint(settings.prismTheme.primaryColor.opacity(0.24))
+                    : baseGlass,
                 in: .circle
             )
             .overlay(

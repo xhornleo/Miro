@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/AppIcon_1024.png" width="112" height="112" alt="Miro Icon" />
+<img src="./assets/AppIcon_1024.png" width="112" height="112" alt="Miro Icon" />
 
 # Miro
 
@@ -8,11 +8,11 @@
 
 *Languages, reflected with optical clarity.*
 
+</div>
+
 <br />
 
-<img src="assets/showcase/hero.jpg" alt="Miro Floating Multi-Island Liquid Glass Interface" width="100%" />
-
-</div>
+![Miro Floating Multi-Island Liquid Glass Interface](./assets/showcase/hero.jpg)
 
 <br />
 
@@ -31,9 +31,7 @@ Built natively in Swift and SwiftUI for **macOS 26+**, Miro embraces Apple's **L
 - **Fluid Two-State Morphing**: Summon Miro as a sleek 58pt quick-input capsule; submit text and watch it unfold smoothly into a full translation canvas with adaptive typography.
 - **Light & Dark Harmony**: Tuned optical rim highlights, contrast ratios, and glass translucency across both Light Mode and Dark Mode, with **Regular** and **Clear** glass styles plus four subtle refractive accent themes.
 
-<div align="center">
-  <img src="assets/showcase/modes.jpg" alt="Miro Light and Dark Mode Harmony" width="100%" />
-</div>
+![Miro Light and Dark Mode Harmony](./assets/showcase/modes.jpg)
 
 ### Effortless Capture & Flow
 - **Hover-to-Translate Orb**: Select text in browsers, PDFs, or editors and a tiny refractive lens orb appears beside your cursor—glide over it to capture and translate without polluting your clipboard. Smart UI inspection automatically ignores Finder folder clicks, buttons, and non-text surfaces.
