@@ -70,8 +70,12 @@ struct TranslatorPopoverView: View {
                     .transition(.scale(scale: 0.97, anchor: .top).combined(with: .opacity))
 
                 if !viewModel.translatedText.isEmpty {
-                    floatingTwinActionDock
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    LiquidJellyActionDock(
+                        viewModel: viewModel,
+                        theme: theme,
+                        glassStyle: glassStyle
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             } else {
                 spotlightCapsuleBar
@@ -719,132 +723,6 @@ struct TranslatorPopoverView: View {
                 .padding(.vertical, 2)
             }
             .frame(maxHeight: 270)
-        }
-    }
-
-    // MARK: - 岛 3：底部完全对称的双子液态玻璃胶囊（[复制图标] 源 | 译  &  [声波图标] 源 | 译）
-
-    private var floatingTwinActionDock: some View {
-        let srcLabel = viewModel.speechShortLabel(for: .source)
-        let dstLabel = viewModel.speechShortLabel(for: .target)
-
-        let isSourceCopied = viewModel.copiedSide == .source
-        let isTargetCopied = viewModel.copiedSide == .target
-        let anyCopied = isSourceCopied || isTargetCopied
-
-        let isSourceSpeaking = viewModel.speakingSide == .source
-        let isTargetSpeaking = viewModel.speakingSide == .target
-        let anySpeaking = isSourceSpeaking || isTargetSpeaking
-
-        return HStack(spacing: 10) {
-            // 左胶囊：复制（与发音胶囊结构、字色、间距完全对称）
-            HStack(spacing: 0) {
-                Button {
-                    viewModel.copyTranslation()
-                } label: {
-                    Image(systemName: anyCopied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 11.5, weight: anyCopied ? .semibold : .regular))
-                        .foregroundStyle(anyCopied ? Color.green : .secondary)
-                        .frame(width: 28, height: 30)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("复制译文")
-
-                Button {
-                    viewModel.copySource()
-                } label: {
-                    Text(srcLabel)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(isSourceCopied ? Color.green : .primary.opacity(0.76))
-                        .padding(.leading, 2)
-                        .padding(.trailing, 8)
-                        .frame(height: 30)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("复制原文 (\(srcLabel))")
-
-                Rectangle()
-                    .fill(Color.primary.opacity(0.14))
-                    .frame(width: 0.65, height: 11)
-
-                Button {
-                    viewModel.copyTranslation()
-                } label: {
-                    Text(dstLabel)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(isTargetCopied ? Color.green : .primary.opacity(0.76))
-                        .padding(.leading, 8)
-                        .padding(.trailing, 11)
-                        .frame(height: 30)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("复制译文 (\(dstLabel))")
-            }
-            .padding(.leading, 3)
-            .glassEffect(
-                anyCopied
-                    ? glassStyle.tint(.green.opacity(0.18)).interactive()
-                    : glassStyle.interactive(),
-                in: .capsule
-            )
-            .overlay(Capsule().strokeBorder(hairlineStrokeColor, lineWidth: 0.65).allowsHitTesting(false))
-
-            // 右胶囊：发音（与复制胶囊完全镜像对称，两边语种默认平权不高亮强调）
-            HStack(spacing: 0) {
-                Button {
-                    viewModel.speak(side: viewModel.primarySpeechSide)
-                } label: {
-                    MiniWaveIcon(isPlaying: anySpeaking)
-                        .foregroundStyle(anySpeaking ? theme.primaryColor : .secondary)
-                        .frame(width: 28, height: 30)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("朗读")
-
-                Button {
-                    viewModel.speak(side: .source)
-                } label: {
-                    Text(srcLabel)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(isSourceSpeaking ? theme.primaryColor : .primary.opacity(0.76))
-                        .padding(.leading, 2)
-                        .padding(.trailing, 8)
-                        .frame(height: 30)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("朗读原文 (\(srcLabel))")
-
-                Rectangle()
-                    .fill(Color.primary.opacity(0.14))
-                    .frame(width: 0.65, height: 11)
-
-                Button {
-                    viewModel.speak(side: .target)
-                } label: {
-                    Text(dstLabel)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(isTargetSpeaking ? theme.primaryColor : .primary.opacity(0.76))
-                        .padding(.leading, 8)
-                        .padding(.trailing, 11)
-                        .frame(height: 30)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("朗读译文 (\(dstLabel))")
-            }
-            .padding(.leading, 3)
-            .glassEffect(
-                anySpeaking
-                    ? glassStyle.tint(theme.primaryColor.opacity(0.16)).interactive()
-                    : glassStyle.interactive(),
-                in: .capsule
-            )
-            .overlay(Capsule().strokeBorder(hairlineStrokeColor, lineWidth: 0.65).allowsHitTesting(false))
         }
     }
 
