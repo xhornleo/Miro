@@ -125,4 +125,16 @@ final class MiroCoreTests: XCTestCase {
         XCTAssertEqual(parsed.primaryText, "This round updated 44 files across 5 commits.")
         XCTAssertTrue(parsed.entries.isEmpty)
     }
+
+    // MARK: - 8 门 UI 语言 100% 全键位覆盖测试（杜绝漏翻回退英文）
+
+    func testAllAppLanguagesCoverEveryLocalizationKey() {
+        for language in AppLanguage.concreteLanguages {
+            let missing = L10n.missingKeys(for: language)
+            XCTAssertTrue(
+                missing.isEmpty,
+                "Language \(language.rawValue) is missing keys: \(missing.map(\.rawValue))"
+            )
+        }
+    }
 }
