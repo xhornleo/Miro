@@ -473,72 +473,64 @@ struct TranslatorPopoverView: View {
     // MARK: - 岛 2：中央无内框 Hero 水晶主舞台
 
     private var heroCrystalCard: some View {
-        ZStack(alignment: .topLeading) {
-            RadialGradient(
-                colors: [
-                    theme.primaryColor.opacity(colorScheme == .dark ? 0.11 : 0.09),
-                    theme.secondaryColor.opacity(colorScheme == .dark ? 0.04 : 0.03),
-                    .clear
-                ],
-                center: .topLeading,
-                startRadius: 0,
-                endRadius: 230
-            )
-            .allowsHitTesting(false)
-
-            VStack(alignment: .leading, spacing: 13) {
-                // 内嵌展开的引擎、源语言或目标语言快捷切换区
-                if let drawer = activeDrawer {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(drawerTitle(for: drawer))
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(.tertiary)
-                            Spacer()
-                            Button {
-                                withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
-                                    activeDrawer = nil
-                                }
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.tertiary)
+        VStack(alignment: .leading, spacing: 13) {
+            // 内嵌展开的引擎、源语言或目标语言快捷切换区
+            if let drawer = activeDrawer {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(drawerTitle(for: drawer))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                        Spacer()
+                        Button {
+                            withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                                activeDrawer = nil
                             }
-                            .buttonStyle(.plain)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.tertiary)
                         }
-
-                        switch drawer {
-                        case .engine:
-                            inlineEnginePickerStrip
-                        case .sourceLanguage:
-                            inlineSourceLanguagePickerStrip
-                        case .targetLanguage:
-                            inlineTargetLanguagePickerStrip
-                        }
+                        .buttonStyle(.plain)
                     }
-                    .padding(.bottom, 4)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
 
-                    hairlineDivider
+                    switch drawer {
+                    case .engine:
+                        inlineEnginePickerStrip
+                    case .sourceLanguage:
+                        inlineSourceLanguagePickerStrip
+                    case .targetLanguage:
+                        inlineTargetLanguagePickerStrip
+                    }
                 }
-
-                collapsibleSourceHeader
+                .padding(.bottom, 4)
+                .transition(.opacity.combined(with: .move(edge: .top)))
 
                 hairlineDivider
-
-                translationHeroStage
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 18)
+
+            collapsibleSourceHeader
+
+            hairlineDivider
+
+            translationHeroStage
         }
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 22)
+        .padding(.vertical, 18)
         .glassEffect(glassStyle, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(
-            PrismaticEdgeOverlay(
-                theme: theme,
-                isAnimating: viewModel.isTranslating,
-                cornerRadius: 26
-            )
+            ZStack {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(hairlineStrokeColor, lineWidth: 0.65)
+                if viewModel.isTranslating {
+                    PrismaticEdgeOverlay(
+                        theme: theme,
+                        isAnimating: true,
+                        cornerRadius: 26
+                    )
+                }
+            }
+            .allowsHitTesting(false)
         )
     }
 
@@ -672,11 +664,13 @@ struct TranslatorPopoverView: View {
                                 HStack(alignment: .top, spacing: 8) {
                                     Text(entry.partOfSpeech)
                                         .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                        .foregroundStyle(theme.primaryColor)
+                                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.92) : theme.primaryColor)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 3.5)
                                         .background(
-                                            Capsule().fill(theme.primaryColor.opacity(colorScheme == .dark ? 0.16 : 0.12))
+                                            Capsule().fill(
+                                                theme.primaryColor.opacity(colorScheme == .dark ? 0.34 : 0.14)
+                                            )
                                         )
                                         .fixedSize()
 
