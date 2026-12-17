@@ -23,7 +23,9 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private var globalClickMonitor: Any?
     private var visibilityGeneration: UInt64 = 0
 
-    private let panelWidth: CGFloat = 484
+    private let panelWidth: CGFloat = 532
+    private let horizontalShadowInset: CGFloat = 42
+    private let verticalShadowInset: CGFloat = 36
 
     private var isPinned: Bool = false {
         didSet { updateRootView() }
@@ -181,7 +183,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
 
     private func resizePanelKeepingTopEdge(toHeight rawHeight: CGFloat) {
-        let targetHeight = min(max(ceil(rawHeight), 94), 600)
+        let targetHeight = min(max(ceil(rawHeight), 130), 660)
         DispatchQueue.main.async { [weak self] in
             guard let self, let panel = self.panel else { return }
             let currentFrame = panel.frame
@@ -246,8 +248,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
         var origin: NSPoint
         if preferNearCursor {
-            let x = mouse.x - width * 0.26
-            let y = mouse.y - height - 12
+            let x = mouse.x - width * 0.28
+            let y = mouse.y - height + verticalShadowInset - 12
             origin = NSPoint(x: x, y: y)
         } else {
             let x = visible.midX - width / 2
@@ -255,9 +257,12 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             origin = NSPoint(x: x, y: y)
         }
 
-        let padding: CGFloat = 8
-        origin.x = min(max(origin.x, visible.minX + padding), visible.maxX - width - padding)
-        origin.y = min(max(origin.y, visible.minY + padding), visible.maxY - height - padding)
+        let minX = visible.minX - horizontalShadowInset + 10
+        let maxX = visible.maxX - width + horizontalShadowInset - 10
+        let minY = visible.minY - verticalShadowInset + 10
+        let maxY = visible.maxY - height + verticalShadowInset - 10
+        origin.x = min(max(origin.x, minX), maxX)
+        origin.y = min(max(origin.y, minY), maxY)
 
         panel.setFrameOrigin(origin)
     }

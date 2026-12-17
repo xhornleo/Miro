@@ -14,9 +14,17 @@ final class HoverTrackingView: NSView {
         if let existing = trackingArea {
             removeTrackingArea(existing)
         }
+        // 只追踪中央 38x38 的实际光珠热区，忽略外围透明投影留白
+        let hitSize: CGFloat = 38
+        let hitRect = NSRect(
+            x: (bounds.width - hitSize) / 2,
+            y: (bounds.height - hitSize) / 2,
+            width: hitSize,
+            height: hitSize
+        )
         let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            rect: hitRect,
+            options: [.mouseEnteredAndExited, .activeAlways],
             owner: self,
             userInfo: nil
         )
@@ -64,7 +72,7 @@ final class SelectionOrbController {
     private var hoverTriggerTask: Task<Void, Never>?
     private var isHovered: Bool = false
 
-    private let panelSize: CGFloat = 46
+    private let panelSize: CGFloat = 68
 
     private static let ignoredBundleIDs: Set<String> = [
         "com.apple.finder",
@@ -374,8 +382,8 @@ final class SelectionOrbController {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
         var origin = NSPoint(
-            x: mouse.x + 12,
-            y: mouse.y + 8
+            x: mouse.x + 12 - (panelSize - 32) / 2,
+            y: mouse.y + 8 - (panelSize - 32) / 2
         )
         origin.x = min(max(origin.x, visible.minX + 6), visible.maxX - panelSize - 6)
         origin.y = min(max(origin.y, visible.minY + 6), visible.maxY - panelSize - 6)
@@ -496,7 +504,7 @@ private struct SelectionTriggerOrbView: View {
             .scaleEffect(isHovered ? 1.14 : 1.0)
             .animation(.spring(response: 0.20, dampingFraction: 0.72), value: isHovered)
         }
-        .frame(width: 46, height: 46)
+        .frame(width: 68, height: 68)
         .allowsHitTesting(false)
     }
 }

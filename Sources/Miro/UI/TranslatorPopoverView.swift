@@ -89,8 +89,9 @@ struct TranslatorPopoverView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .padding(18)
-        .frame(width: 484)
+        .padding(.horizontal, 42)
+        .padding(.vertical, 36)
+        .frame(width: 532)
         .fixedSize(horizontal: true, vertical: true)
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
