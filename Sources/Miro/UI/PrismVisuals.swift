@@ -203,6 +203,7 @@ struct MiniWaveIcon: View {
 
 /// 手动录制全局快捷键的液态玻璃控件（录制期间自动挂起现有热键并检测冲突）
 struct HotKeyRecorderButton: View {
+    @ObservedObject private var settings = AppSettings.shared
     @Binding var shortcut: HotKeyShortcut
     var conflictingShortcut: HotKeyShortcut? = nil
     var onConflict: ((String?) -> Void)? = nil

@@ -13,9 +13,10 @@ enum AppLanguage: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
 
-    var nativeDisplayName: String {
+    @MainActor
+    var localizedDisplayName: String {
         switch self {
-        case .system: return L10n.text(.followSystem, language: Self.resolvedSystemLanguage)
+        case .system: return L10n.t(.followSystem)
         case .zhHans: return "简体中文"
         case .zhHant: return "繁體中文"
         case .en: return "English"

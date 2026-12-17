@@ -273,6 +273,7 @@ struct SettingsView: View {
                         Text(pref.localizedName).tag(pref)
                     }
                 }
+                .id("freeRoute-\(settings.appLanguage.rawValue)")
                 .pickerStyle(.menu)
                 .font(.system(size: 12.5))
             }
@@ -594,9 +595,10 @@ struct SettingsView: View {
                     Spacer()
                     Picker("", selection: $settings.appLanguage) {
                         ForEach(AppLanguage.allCases) { lang in
-                            Text(lang.nativeDisplayName).tag(lang)
+                            Text(lang.localizedDisplayName).tag(lang)
                         }
                     }
+                    .id("appLang-\(settings.appLanguage.rawValue)")
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .frame(width: 150)
@@ -618,6 +620,7 @@ struct SettingsView: View {
                             Text(mode.localizedName).tag(mode)
                         }
                     }
+                    .id("colorMode-\(settings.appLanguage.rawValue)")
                     .labelsHidden()
                     .pickerStyle(.segmented)
                     .frame(width: 210)
@@ -639,6 +642,7 @@ struct SettingsView: View {
                             Text(style.localizedName).tag(style)
                         }
                     }
+                    .id("glassStyle-\(settings.appLanguage.rawValue)")
                     .labelsHidden()
                     .pickerStyle(.segmented)
                     .frame(width: 210)
@@ -691,6 +695,7 @@ struct SettingsView: View {
                             Text(mode.localizedName).tag(mode)
                         }
                     }
+                    .id("panelPos-\(settings.appLanguage.rawValue)")
                     .labelsHidden()
                     .pickerStyle(.segmented)
                     .frame(width: 210)
@@ -718,6 +723,7 @@ struct SettingsView: View {
                             Text(lang.localizedDisplayName).tag(lang)
                         }
                     }
+                    .id("targetLang-\(settings.appLanguage.rawValue)")
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .frame(width: 150)
@@ -771,6 +777,7 @@ struct SettingsView: View {
 // MARK: - 与主窗口完全一体的 Liquid Glass 内嵌模型编辑器
 
 private struct ModelEditorGlassModal: View {
+    @ObservedObject private var settings = AppSettings.shared
     @State var model: CustomModelConfig
     let isNew: Bool
     let theme: PrismAccentTheme
