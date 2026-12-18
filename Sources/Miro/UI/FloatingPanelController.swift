@@ -90,6 +90,17 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         presentPanel(focusInput: focusInput, expandSourceForEditing: false)
     }
 
+    func restoreAfterSettings() {
+        let wasNil = (panel == nil)
+        ensurePanel()
+        if wasNil {
+            positionPanel(preferNearCursor: false)
+        }
+        viewModel.accessibilityHintVisible = false
+        let hasExistingResult = !viewModel.translatedText.isEmpty || viewModel.errorMessage != nil
+        presentPanel(focusInput: !hasExistingResult, expandSourceForEditing: false)
+    }
+
     func hide() {
         removeOutsideClickMonitor()
         guard let panel, panel.isVisible else { return }

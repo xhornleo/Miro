@@ -627,15 +627,20 @@ private struct ModelEditorGlassModal: View {
 // MARK: - 原生 Liquid Glass 全通透设置窗口控制器
 
 @MainActor
-final class SettingsWindowController {
+final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var glassView: NSGlassEffectView?
     private var cancellables = Set<AnyCancellable>()
 
+    var onWindowWillClose: (() -> Void)?
+
+    var isVisible: Bool {
+        window?.isVisible ?? false
+    }
+
     func show() {
         if let window {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            bringToFront(window)
             return
         }
 
@@ -648,6 +653,7 @@ final class SettingsWindowController {
         window.backgroundColor = .clear
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
+        window.delegate = self
 
         let glass = NSGlassEffectView(frame: window.contentView?.bounds ?? rect)
         glass.autoresizingMask = [.width, .height]
@@ -674,8 +680,19 @@ final class SettingsWindowController {
 
         self.window = window
         self.glassView = glass
-        window.makeKeyAndOrderFront(nil)
+        bringToFront(window)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        onWindowWillClose?()
+    }
+
+    private func bringToFront(_ window: NSWindow) {
         NSApp.activate(ignoringOtherApps: true)
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        window.makeKeyAndOrderFront(nil)
     }
 
     private static func applyGlassAppearance(to glass: NSGlassEffectView, style: GlassAppearance, colorMode: AppColorMode) {

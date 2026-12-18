@@ -1,6 +1,41 @@
 import AppKit
 import SwiftUI
 
+struct WindowPresentationRouter: Sendable, Equatable {
+    enum WakeTarget: Sendable, Equatable {
+        case focusSettings
+        case toggleMainPanel
+    }
+
+    enum ReopenTarget: Sendable, Equatable {
+        case focusSettings
+        case showMainPanel
+    }
+
+    private(set) var shouldRestoreMainPanelOnSettingsClose = false
+
+    mutating func openSettings(fromMainPanel: Bool, isSettingsVisible: Bool) {
+        if !isSettingsVisible {
+            shouldRestoreMainPanelOnSettingsClose = fromMainPanel
+        } else if fromMainPanel {
+            shouldRestoreMainPanelOnSettingsClose = true
+        }
+    }
+
+    func wakeTarget(isSettingsVisible: Bool) -> WakeTarget {
+        isSettingsVisible ? .focusSettings : .toggleMainPanel
+    }
+
+    func reopenTarget(isSettingsVisible: Bool) -> ReopenTarget {
+        isSettingsVisible ? .focusSettings : .showMainPanel
+    }
+
+    mutating func settingsDidClose() -> Bool {
+        defer { shouldRestoreMainPanelOnSettingsClose = false }
+        return shouldRestoreMainPanelOnSettingsClose
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let reopenNotificationName = Notification.Name("com.xhorn.miro.reopenPanel")
@@ -10,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let viewModel = TranslationViewModel()
     private lazy var panelController = FloatingPanelController(viewModel: viewModel)
     private let settingsWindowController = SettingsWindowController()
+    private var windowRouter = WindowPresentationRouter()
     private var hotKeyManager: HotKeyManager?
     private var selectionManager: SelectionCaptureManager?
     private var selectionOrbController: SelectionOrbController?
@@ -58,16 +94,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.panelController.showQuickLookupWithText("", focusInput: true)
+                self?.handleReopenRequest()
             }
         }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        handleReopenRequest()
+        return false
+    }
+
+    private func handleReopenRequest() {
+        selectionOrbController?.hide()
+        switch windowRouter.reopenTarget(isSettingsVisible: settingsWindowController.isVisible) {
+        case .focusSettings:
+            settingsWindowController.show()
+        case .showMainPanel:
+            panelController.showQuickLookupWithText("", focusInput: true)
+        }
+    }
+
+    private func handleWakeOrTogglePanel() {
+        selectionOrbController?.hide()
+        switch windowRouter.wakeTarget(isSettingsVisible: settingsWindowController.isVisible) {
+        case .focusSettings:
+            settingsWindowController.show()
+        case .toggleMainPanel:
+            panelController.toggleQuickLookup()
+        }
+    }
+
+    private func presentSettings(fromMainPanel: Bool) {
+        windowRouter.openSettings(
+            fromMainPanel: fromMainPanel,
+            isSettingsVisible: settingsWindowController.isVisible
+        )
+        selectionOrbController?.hide()
+        panelController.hide()
+        settingsWindowController.show()
+    }
+
     private func setupControllers() {
         panelController.onOpenSettings = { [weak self] in
-            self?.selectionOrbController?.hide()
-            self?.panelController.hide()
-            self?.settingsWindowController.show()
+            self?.presentSettings(fromMainPanel: true)
+        }
+
+        settingsWindowController.onWindowWillClose = { [weak self] in
+            guard let self else { return }
+            guard self.windowRouter.settingsDidClose() else { return }
+            Task { @MainActor [weak self] in
+                guard let self, !self.settingsWindowController.isVisible else { return }
+                self.panelController.restoreAfterSettings()
+            }
         }
 
         let captureManager = SelectionCaptureManager()
@@ -87,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .selectionTranslate:
                 self.handleCaptureAndTranslate()
             case .togglePanel:
-                self.panelController.toggleQuickLookup()
+                self.handleWakeOrTogglePanel()
             }
         }
     }
@@ -123,13 +201,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         guard let event = NSApp.currentEvent else {
-            panelController.toggleQuickLookup()
+            handleWakeOrTogglePanel()
             return
         }
         if event.type == .rightMouseUp {
             showStatusMenu(for: sender)
         } else {
-            panelController.toggleQuickLookup()
+            handleWakeOrTogglePanel()
         }
     }
 
@@ -170,7 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openQuickLookup() {
-        panelController.toggleQuickLookup()
+        handleWakeOrTogglePanel()
     }
 
     @objc private func translateClipboard() {
@@ -186,9 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() {
-        selectionOrbController?.hide()
-        panelController.hide()
-        settingsWindowController.show()
+        presentSettings(fromMainPanel: panelController.isVisible)
     }
 
     @objc private func closeActiveWindow() {

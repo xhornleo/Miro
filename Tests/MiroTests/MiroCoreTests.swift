@@ -313,4 +313,52 @@ final class MiroCoreTests: XCTestCase {
             parseMs, (parseMs * 1000.0) / 1_000.0
         ))
     }
+
+    // MARK: - 设置窗口唤醒优先级与关闭恢复主面板路由测试
+
+    func testWindowRouterRestoresMainPanelOnceWhenOpenedFromMainPanel() {
+        var router = WindowPresentationRouter()
+
+        router.openSettings(fromMainPanel: true, isSettingsVisible: false)
+        XCTAssertTrue(router.shouldRestoreMainPanelOnSettingsClose)
+        XCTAssertEqual(router.wakeTarget(isSettingsVisible: true), .focusSettings)
+        XCTAssertEqual(router.reopenTarget(isSettingsVisible: true), .focusSettings)
+
+        XCTAssertTrue(router.settingsDidClose())
+        XCTAssertFalse(router.shouldRestoreMainPanelOnSettingsClose)
+        XCTAssertFalse(router.settingsDidClose())
+    }
+
+    func testWindowRouterDoesNotRestoreMainPanelWhenOpenedFromMenuWhilePanelHidden() {
+        var router = WindowPresentationRouter()
+
+        router.openSettings(fromMainPanel: false, isSettingsVisible: false)
+        XCTAssertFalse(router.shouldRestoreMainPanelOnSettingsClose)
+        XCTAssertEqual(router.wakeTarget(isSettingsVisible: true), .focusSettings)
+        XCTAssertEqual(router.reopenTarget(isSettingsVisible: true), .focusSettings)
+
+        XCTAssertFalse(router.settingsDidClose())
+    }
+
+    func testWindowRouterPreservesRestoreFlagWhenReopeningAlreadyVisibleSettings() {
+        var router = WindowPresentationRouter()
+
+        router.openSettings(fromMainPanel: true, isSettingsVisible: false)
+        // 设置窗口已显示时再次触发 ⌘,，主面板已隐藏但仍应保留恢复标记
+        router.openSettings(fromMainPanel: false, isSettingsVisible: true)
+        XCTAssertTrue(router.shouldRestoreMainPanelOnSettingsClose)
+        XCTAssertEqual(router.wakeTarget(isSettingsVisible: true), .focusSettings)
+
+        XCTAssertTrue(router.settingsDidClose())
+        XCTAssertFalse(router.settingsDidClose())
+    }
+
+    func testWindowRouterRoutesWakeAndReopenToMainPanelWhenSettingsClosed() {
+        let router = WindowPresentationRouter()
+
+        XCTAssertEqual(router.wakeTarget(isSettingsVisible: false), .toggleMainPanel)
+        XCTAssertEqual(router.reopenTarget(isSettingsVisible: false), .showMainPanel)
+        XCTAssertEqual(router.wakeTarget(isSettingsVisible: true), .focusSettings)
+        XCTAssertEqual(router.reopenTarget(isSettingsVisible: true), .focusSettings)
+    }
 }
