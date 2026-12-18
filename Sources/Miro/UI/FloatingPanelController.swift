@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import SwiftUI
 
 final class LiquidGlassPanel: NSPanel {
@@ -13,13 +12,26 @@ final class LiquidGlassPanel: NSPanel {
     }
 }
 
+/// 面板交互状态对象：直接注入 TranslatorPopoverView，避免 AnyView 全树重建
+@MainActor
+final class PanelUIState: ObservableObject {
+    @Published var isPinned: Bool = false {
+        didSet { onPinnedChange?(isPinned) }
+    }
+    @Published var focusToken: Int = 0
+    @Published var forceEditSourceToken: Int = 0
+
+    var onPinnedChange: ((Bool) -> Void)?
+}
+
 @MainActor
 final class FloatingPanelController: NSObject, NSWindowDelegate {
     let viewModel: TranslationViewModel
     let settings: AppSettings
 
+    private let panelState = PanelUIState()
     private var panel: LiquidGlassPanel?
-    private var hostingView: NSHostingView<AnyView>?
+    private var hostingView: NSHostingView<TranslatorPopoverView>?
     private var globalClickMonitor: Any?
     private var visibilityGeneration: UInt64 = 0
 
@@ -27,22 +39,20 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private let horizontalShadowInset: CGFloat = 42
     private let verticalShadowInset: CGFloat = 36
 
-    private var isPinned: Bool = false {
-        didSet { updateRootView() }
-    }
-    private var focusToken: Int = 0 {
-        didSet { updateRootView() }
-    }
-    private var forceEditSourceToken: Int = 0 {
-        didSet { updateRootView() }
-    }
-
     var onOpenSettings: (() -> Void)?
 
     init(viewModel: TranslationViewModel, settings: AppSettings? = nil) {
         self.viewModel = viewModel
         self.settings = settings ?? AppSettings.shared
         super.init()
+        panelState.onPinnedChange = { [weak self] pinned in
+            guard let self else { return }
+            if pinned {
+                self.removeOutsideClickMonitor()
+            } else if self.isVisible {
+                self.installOutsideClickMonitor()
+            }
+        }
     }
 
     var isVisible: Bool {
@@ -119,67 +129,26 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.delegate = self
-        panel.onEscapeKey = { [weak self] in
-            self?.hide()
-        }
+        panel.onEscapeKey = { [weak self] in self?.hide() }
 
-        let host = NSHostingView(rootView: makeRootView())
+        let rootView = TranslatorPopoverView(
+            viewModel: viewModel,
+            settings: settings,
+            panelState: panelState,
+            onOpenSettings: { [weak self] in self?.onOpenSettings?() },
+            onClose: { [weak self] in self?.hide() },
+            onContentHeightChange: { [weak self] in self?.resizePanelKeepingTopEdge(toHeight: $0) }
+        )
+
+        let host = NSHostingView(rootView: rootView)
         host.frame = NSRect(x: 0, y: 0, width: panelWidth, height: 110)
         host.autoresizingMask = [.width, .height]
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
 
         panel.contentView = host
-
         self.panel = panel
         self.hostingView = host
-    }
-
-    private func makeRootView() -> AnyView {
-        let pinnedBinding = Binding<Bool>(
-            get: { [weak self] in self?.isPinned ?? false },
-            set: { [weak self] newValue in
-                self?.isPinned = newValue
-                if newValue {
-                    self?.removeOutsideClickMonitor()
-                } else if self?.isVisible == true {
-                    self?.installOutsideClickMonitor()
-                }
-            }
-        )
-
-        let focusBinding = Binding<Int>(
-            get: { [weak self] in self?.focusToken ?? 0 },
-            set: { [weak self] newValue in self?.focusToken = newValue }
-        )
-
-        let editBinding = Binding<Int>(
-            get: { [weak self] in self?.forceEditSourceToken ?? 0 },
-            set: { [weak self] newValue in self?.forceEditSourceToken = newValue }
-        )
-
-        return AnyView(
-            TranslatorPopoverView(
-                viewModel: viewModel,
-                settings: settings,
-                isPinned: pinnedBinding,
-                focusToken: focusBinding,
-                forceEditSourceToken: editBinding,
-                onOpenSettings: { [weak self] in
-                    self?.onOpenSettings?()
-                },
-                onClose: { [weak self] in
-                    self?.hide()
-                },
-                onContentHeightChange: { [weak self] newHeight in
-                    self?.resizePanelKeepingTopEdge(toHeight: newHeight)
-                }
-            )
-        )
-    }
-
-    private func updateRootView() {
-        hostingView?.rootView = makeRootView()
     }
 
     private func resizePanelKeepingTopEdge(toHeight rawHeight: CGFloat) {
@@ -200,7 +169,6 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
                     nextFrame.origin.y = visible.minY + padding
                 }
             }
-
             panel.setFrame(nextFrame, display: true, animate: panel.isVisible)
         }
     }
@@ -210,18 +178,16 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         visibilityGeneration &+= 1
 
         let wasVisible = panel.isVisible
-        if !wasVisible {
-            panel.alphaValue = 0
-        }
+        if !wasVisible { panel.alphaValue = 0 }
 
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
 
         if focusInput {
             if expandSourceForEditing {
-                forceEditSourceToken += 1
+                panelState.forceEditSourceToken += 1
             } else {
-                focusToken += 1
+                panelState.focusToken += 1
             }
         }
 
@@ -231,7 +197,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             panel.animator().alphaValue = 1
         }
 
-        if !isPinned {
+        if !panelState.isPinned {
             installOutsideClickMonitor()
         }
     }
@@ -246,24 +212,12 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let width = panelWidth
         let height = max(panel.frame.size.height, 140)
 
-        var origin: NSPoint
-        if preferNearCursor {
-            let x = mouse.x - width * 0.28
-            let y = mouse.y - height + verticalShadowInset - 12
-            origin = NSPoint(x: x, y: y)
-        } else {
-            let x = visible.midX - width / 2
-            let y = visible.maxY - visible.height * 0.24 - height / 2
-            origin = NSPoint(x: x, y: y)
-        }
+        var origin: NSPoint = preferNearCursor
+            ? NSPoint(x: mouse.x - width * 0.28, y: mouse.y - height + verticalShadowInset - 12)
+            : NSPoint(x: visible.midX - width / 2, y: visible.maxY - visible.height * 0.24 - height / 2)
 
-        let minX = visible.minX - horizontalShadowInset + 10
-        let maxX = visible.maxX - width + horizontalShadowInset - 10
-        let minY = visible.minY - verticalShadowInset + 10
-        let maxY = visible.maxY - height + verticalShadowInset - 10
-        origin.x = min(max(origin.x, minX), maxX)
-        origin.y = min(max(origin.y, minY), maxY)
-
+        origin.x = min(max(origin.x, visible.minX - horizontalShadowInset + 10), visible.maxX - width + horizontalShadowInset - 10)
+        origin.y = min(max(origin.y, visible.minY - verticalShadowInset + 10), visible.maxY - height + verticalShadowInset - 10)
         panel.setFrameOrigin(origin)
     }
 
@@ -271,9 +225,8 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         removeOutsideClickMonitor()
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, !self.isPinned, let panel = self.panel, panel.isVisible else { return }
-                let mouse = NSEvent.mouseLocation
-                if !panel.frame.contains(mouse) {
+                guard let self, !self.panelState.isPinned, let panel = self.panel, panel.isVisible else { return }
+                if !panel.frame.contains(NSEvent.mouseLocation) {
                     self.hide()
                 }
             }
@@ -288,13 +241,12 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        if !isPinned {
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(120))
-                guard let self, !self.isPinned, let panel = self.panel, panel.isVisible else { return }
-                if !NSApp.isActive {
-                    self.hide()
-                }
+        guard !panelState.isPinned else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard let self, !self.panelState.isPinned, let panel = self.panel, panel.isVisible else { return }
+            if !NSApp.isActive {
+                self.hide()
             }
         }
     }

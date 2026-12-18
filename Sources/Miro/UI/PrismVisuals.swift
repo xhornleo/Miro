@@ -2,6 +2,88 @@ import AppKit
 import Carbon
 import SwiftUI
 
+/// 共享的深浅色玻璃材质与微边框解析器
+enum GlassStyleResolver {
+    static func glass(
+        for appearance: GlassAppearance,
+        colorScheme: ColorScheme,
+        lightRegularOpacity: Double = 0.68,
+        lightClearOpacity: Double = 0.38
+    ) -> Glass {
+        guard colorScheme == .light else { return appearance.swiftUIGlass }
+        return appearance == .regular
+            ? .regular.tint(Color.white.opacity(lightRegularOpacity))
+            : .clear.tint(Color.white.opacity(lightClearOpacity))
+    }
+
+    static func hairlineBorderColor(for colorScheme: ColorScheme) -> Color {
+        subtleStroke(for: colorScheme, dark: 0.20, light: 0.09)
+    }
+
+    static func subtleFill(for colorScheme: ColorScheme, dark: Double = 0.06, light: Double = 0.045) -> Color {
+        colorScheme == .dark ? Color.white.opacity(dark) : Color.black.opacity(light)
+    }
+
+    static func subtleStroke(for colorScheme: ColorScheme, dark: Double = 0.15, light: Double = 0.09) -> Color {
+        colorScheme == .dark ? Color.white.opacity(dark) : Color.black.opacity(light)
+    }
+}
+
+/// 复用的圆角液态玻璃表面底板（自动适配深浅色与高亮描边）
+struct GlassSurfaceBox: View {
+    var cornerRadius: CGFloat = 18
+    var highlighted: Bool = false
+    var accent: Color = .clear
+    var fillOpacity: (dark: Double, light: Double) = (0.042, 0.030)
+    var strokeOpacity: (dark: Double, light: Double) = (0.15, 0.08)
+    var lineWidth: CGFloat = 0.7
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape
+            .fill(GlassStyleResolver.subtleFill(
+                for: colorScheme,
+                dark: highlighted ? 0.075 : fillOpacity.dark,
+                light: highlighted ? 0.055 : fillOpacity.light
+            ))
+            .overlay(
+                shape.strokeBorder(
+                    highlighted
+                        ? accent.opacity(0.50)
+                        : GlassStyleResolver.subtleStroke(for: colorScheme, dark: strokeOpacity.dark, light: strokeOpacity.light),
+                    lineWidth: highlighted ? 1.1 : lineWidth
+                )
+            )
+    }
+}
+
+/// 复用的玻璃卡片容器
+struct GlassCard<Content: View>: View {
+    var alignment: HorizontalAlignment = .leading
+    var spacing: CGFloat = 12
+    var padding: CGFloat = 16
+    var highlighted: Bool = false
+    var accent: Color = .clear
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: spacing, content: content)
+            .padding(padding)
+            .background(GlassSurfaceBox(highlighted: highlighted, accent: accent))
+    }
+}
+
+extension View {
+    /// 胶囊玻璃容器 + 细发丝描边
+    func glassCapsuleSurface(_ glassStyle: Glass, border: Color, lineWidth: CGFloat = 0.65) -> some View {
+        self
+            .glassEffect(glassStyle, in: .capsule)
+            .overlay(Capsule().strokeBorder(border, lineWidth: lineWidth).allowsHitTesting(false))
+    }
+}
+
 /// 深浅色自适应的微光棱镜核心徽章
 struct PrismOrbView: View {
     let theme: PrismAccentTheme
@@ -12,70 +94,50 @@ struct PrismOrbView: View {
     @State private var phase: Double = 0
 
     var body: some View {
+        let isDark = colorScheme == .dark
         ZStack {
             Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [
-                            theme.primaryColor.opacity(isActive ? 0.45 : (colorScheme == .dark ? 0.26 : 0.22)),
-                            theme.secondaryColor.opacity(isActive ? 0.20 : 0.06),
-                            .clear
-                        ],
-                        center: .center,
-                        startRadius: 0,
-                        endRadius: size * 0.72
-                    )
-                )
+                .fill(RadialGradient(
+                    colors: [
+                        theme.primaryColor.opacity(isActive ? 0.45 : (isDark ? 0.26 : 0.22)),
+                        theme.secondaryColor.opacity(isActive ? 0.20 : 0.06),
+                        .clear
+                    ],
+                    center: .center, startRadius: 0, endRadius: size * 0.72
+                ))
                 .frame(width: size * 1.32, height: size * 1.32)
                 .blur(radius: isActive ? 4 : 2)
 
             Circle()
-                .fill(
-                    LinearGradient(
-                        colors: colorScheme == .dark
-                            ? [Color(red: 0.09, green: 0.14, blue: 0.25), Color(red: 0.05, green: 0.08, blue: 0.16)]
-                            : [Color.white.opacity(0.95), Color(red: 0.90, green: 0.95, blue: 1.0)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+                .fill(LinearGradient(
+                    colors: isDark
+                        ? [Color(red: 0.09, green: 0.14, blue: 0.25), Color(red: 0.05, green: 0.08, blue: 0.16)]
+                        : [Color.white.opacity(0.95), Color(red: 0.90, green: 0.95, blue: 1.0)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ))
                 .frame(width: size, height: size)
                 .overlay(
                     Circle()
                         .strokeBorder(
-                            AngularGradient(
-                                colors: theme.spectrumColors,
-                                center: .center,
-                                angle: .degrees(phase)
-                            ),
+                            AngularGradient(colors: theme.spectrumColors, center: .center, angle: .degrees(phase)),
                             lineWidth: isActive ? 1.6 : 1.0
                         )
-                        .opacity(isActive ? 0.95 : (colorScheme == .dark ? 0.55 : 0.48))
+                        .opacity(isActive ? 0.95 : (isDark ? 0.55 : 0.48))
                 )
-                .shadow(
-                    color: colorScheme == .dark ? .black.opacity(0.28) : theme.primaryColor.opacity(0.18),
-                    radius: 4,
-                    y: 1.5
-                )
+                .shadow(color: isDark ? .black.opacity(0.28) : theme.primaryColor.opacity(0.18), radius: 4, y: 1.5)
 
-            MiroLensMark(
-                primaryColor: theme.primaryColor,
-                secondaryColor: theme.secondaryColor,
-                size: size * 0.58
-            )
-            .scaleEffect(isActive ? 1.08 : 1.0)
-            .animation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true), value: isActive)
+            MiroLensMark(primaryColor: theme.primaryColor, secondaryColor: theme.secondaryColor, size: size * 0.58)
+                .scaleEffect(isActive ? 1.08 : 1.0)
+                .animation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true), value: isActive)
         }
         .frame(width: size, height: size)
-        .onAppear {
-            withAnimation(.linear(duration: isActive ? 2.0 : 9.0).repeatForever(autoreverses: false)) {
-                phase = 360
-            }
-        }
-        .onChange(of: isActive) { _, active in
-            withAnimation(.linear(duration: active ? 2.0 : 9.0).repeatForever(autoreverses: false)) {
-                phase += 360
-            }
+        .onAppear { spin(active: isActive, reset: true) }
+        .onChange(of: isActive) { _, active in spin(active: active, reset: false) }
+    }
+
+    private func spin(active: Bool, reset: Bool) {
+        withAnimation(.linear(duration: active ? 2.0 : 9.0).repeatForever(autoreverses: false)) {
+            phase = reset ? 360 : phase + 360
         }
     }
 }
@@ -90,48 +152,27 @@ struct PrismaticEdgeOverlay: View {
     @State private var rotation: Double = 0
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: colorScheme == .dark
-                            ? [
-                                Color.white.opacity(0.42),
-                                Color.white.opacity(0.10),
-                                theme.primaryColor.opacity(0.16),
-                                Color.white.opacity(0.26)
-                            ]
-                            : [
-                                Color.white.opacity(0.90),
-                                Color.black.opacity(0.08),
-                                theme.primaryColor.opacity(0.18),
-                                Color.black.opacity(0.10)
-                            ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.85
-                )
-
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: colorScheme == .dark
+                        ? [Color.white.opacity(0.42), Color.white.opacity(0.10), theme.primaryColor.opacity(0.16), Color.white.opacity(0.26)]
+                        : [Color.white.opacity(0.90), Color.black.opacity(0.08), theme.primaryColor.opacity(0.18), Color.black.opacity(0.10)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ),
+                lineWidth: 0.85
+            )
             if isAnimating {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        AngularGradient(
-                            colors: theme.spectrumColors,
-                            center: .center,
-                            angle: .degrees(rotation)
-                        ),
-                        lineWidth: 1.65
-                    )
+                shape
+                    .strokeBorder(AngularGradient(colors: theme.spectrumColors, center: .center, angle: .degrees(rotation)), lineWidth: 1.65)
                     .blur(radius: 0.35)
                     .transition(.opacity)
             }
         }
         .allowsHitTesting(false)
         .onAppear {
-            withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) {
-                rotation = 360
-            }
+            withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) { rotation = 360 }
         }
     }
 }
@@ -144,30 +185,23 @@ struct GlassKeycap: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let isDark = colorScheme == .dark
+        let shape = RoundedRectangle(cornerRadius: 7.5, style: .continuous)
         Text(symbol)
             .font(.system(size: 12.5, weight: .semibold, design: .rounded))
             .foregroundStyle(.primary.opacity(0.88))
             .frame(minWidth: wide ? 48 : 28, minHeight: 28)
             .padding(.horizontal, wide ? 8 : 5)
             .background(
-                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: colorScheme == .dark
-                                ? [Color.white.opacity(0.18), Color.white.opacity(0.06)]
-                                : [Color.white.opacity(0.90), Color.black.opacity(0.04)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                            .strokeBorder(
-                                colorScheme == .dark ? Color.white.opacity(0.28) : Color.black.opacity(0.12),
-                                lineWidth: 0.75
-                            )
-                    )
-                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.18 : 0.08), radius: 1.5, y: 1)
+                shape
+                    .fill(LinearGradient(
+                        colors: isDark
+                            ? [Color.white.opacity(0.18), Color.white.opacity(0.06)]
+                            : [Color.white.opacity(0.90), Color.black.opacity(0.04)],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+                    .overlay(shape.strokeBorder(GlassStyleResolver.subtleStroke(for: colorScheme, dark: 0.28, light: 0.12), lineWidth: 0.75))
+                    .shadow(color: .black.opacity(isDark ? 0.18 : 0.08), radius: 1.5, y: 1)
             )
     }
 }
@@ -177,11 +211,12 @@ struct MiniWaveIcon: View {
     let isPlaying: Bool
 
     var body: some View {
+        let heights: [CGFloat] = isPlaying ? [11, 5, 12] : [6, 10, 7]
         HStack(spacing: 2) {
             ForEach(0..<3, id: \.self) { idx in
                 RoundedRectangle(cornerRadius: 1)
                     .fill(.primary)
-                    .frame(width: 2, height: barHeight(idx))
+                    .frame(width: 2, height: heights[idx])
                     .animation(
                         isPlaying
                             ? .easeInOut(duration: 0.42 + Double(idx) * 0.1).repeatForever(autoreverses: true)
@@ -191,13 +226,6 @@ struct MiniWaveIcon: View {
             }
         }
         .frame(width: 14, height: 14)
-    }
-
-    private func barHeight(_ index: Int) -> CGFloat {
-        if !isPlaying {
-            return [6, 10, 7][index]
-        }
-        return [11, 5, 12][index]
     }
 }
 
@@ -213,67 +241,39 @@ struct HotKeyRecorderButton: View {
     @State private var isRecording = false
     @State private var localMonitor: Any?
 
-    private var recorderFillColor: Color {
-        if isRecording {
-            return theme.primaryColor.opacity(0.14)
-        }
-        return colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035)
-    }
-
-    private var recorderStrokeColor: Color {
-        if isRecording {
-            return theme.primaryColor.opacity(0.65)
-        }
-        return colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.09)
-    }
-
     var body: some View {
+        let caps = shortcut.keycaps
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         Button {
-            if isRecording {
-                stopRecording(shouldResumeHotKeys: true)
-            } else {
-                startRecording()
-            }
+            isRecording ? stopRecording(shouldResumeHotKeys: true) : startRecording()
         } label: {
-            recorderLabel
+            HStack(spacing: 4) {
+                if isRecording {
+                    Circle().fill(theme.primaryColor).frame(width: 6, height: 6)
+                    Text(L10n.t(.pressShortcut))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.primaryColor)
+                } else {
+                    ForEach(0..<caps.count, id: \.self) { idx in
+                        GlassKeycap(symbol: caps[idx], wide: caps[idx].count > 2)
+                    }
+                }
+            }
+            .padding(.horizontal, isRecording ? 12 : 6)
+            .frame(minWidth: 96, minHeight: 34)
+            .background(
+                shape
+                    .fill(isRecording ? theme.primaryColor.opacity(0.14) : GlassStyleResolver.subtleFill(for: colorScheme, dark: 0.05, light: 0.035))
+                    .overlay(shape.strokeBorder(
+                        isRecording ? theme.primaryColor.opacity(0.65) : GlassStyleResolver.subtleStroke(for: colorScheme, dark: 0.14, light: 0.09),
+                        lineWidth: isRecording ? 1.2 : 0.7
+                    ))
+            )
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .help(isRecording ? "按下带修饰键的组合键保存，按 Esc 取消" : "点击录制自定义快捷键")
-        .onDisappear {
-            if isRecording {
-                stopRecording(shouldResumeHotKeys: true)
-            }
-        }
-    }
-
-    private var recorderLabel: some View {
-        let caps = shortcut.keycaps
-        return HStack(spacing: 4) {
-            if isRecording {
-                Circle()
-                    .fill(theme.primaryColor)
-                    .frame(width: 6, height: 6)
-                Text(L10n.t(.pressShortcut))
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(theme.primaryColor)
-            } else {
-                ForEach(0..<caps.count, id: \.self) { idx in
-                    let key = caps[idx]
-                    GlassKeycap(symbol: key, wide: key.count > 2)
-                }
-            }
-        }
-        .padding(.horizontal, isRecording ? 12 : 6)
-        .frame(minWidth: 96, minHeight: 34)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(recorderFillColor)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .strokeBorder(recorderStrokeColor, lineWidth: isRecording ? 1.2 : 0.7)
-                )
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .onDisappear { if isRecording { stopRecording(shouldResumeHotKeys: true) } }
     }
 
     private func startRecording() {
@@ -287,22 +287,18 @@ struct HotKeyRecorderButton: View {
                 stopRecording(shouldResumeHotKeys: true)
                 return nil
             }
-
-            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            let carbonMods = HotKeyShortcut.carbonModifiers(from: flags)
+            let carbonMods = HotKeyShortcut.carbonModifiers(from: event.modifierFlags.intersection([.command, .option, .control, .shift]))
             guard carbonMods != 0 else {
                 NSSound.beep()
                 onConflict?("快捷键至少需要包含 ⌘、⌥、⌃ 或 ⇧ 修饰键")
                 return nil
             }
-
             let candidate = HotKeyShortcut(keyCode: UInt32(event.keyCode), carbonModifiers: carbonMods)
             if let conflictingShortcut, candidate == conflictingShortcut {
                 NSSound.beep()
                 onConflict?("该组合键 \(candidate.compactLabel) 已被另一项动作占用，请换一个")
                 return nil
             }
-
             onConflict?(nil)
             shortcut = candidate
             stopRecording(shouldResumeHotKeys: true)
@@ -316,9 +312,7 @@ struct HotKeyRecorderButton: View {
             localMonitor = nil
         }
         isRecording = false
-        if shouldResumeHotKeys {
-            HotKeyManager.active?.resume()
-        }
+        if shouldResumeHotKeys { HotKeyManager.active?.resume() }
     }
 }
 
@@ -336,66 +330,39 @@ struct LucidButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let style = resolvedColors(pressed: configuration.isPressed)
         configuration.label
             .font(.system(size: compact ? 11.5 : 12.5, weight: .medium))
-            .foregroundStyle(foregroundColor)
+            .foregroundStyle(style.fg)
             .padding(.horizontal, compact ? 11 : 14)
             .frame(height: compact ? 25 : 30)
-            .background(
-                Capsule()
-                    .fill(backgroundColor(pressed: configuration.isPressed))
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(borderColor, lineWidth: 0.75)
-                    )
-            )
+            .background(Capsule().fill(style.bg).overlay(Capsule().strokeBorder(style.border, lineWidth: 0.75)))
             .opacity(isEnabled ? 1.0 : 0.45)
             .scaleEffect(configuration.isPressed ? 0.965 : 1.0)
             .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
     }
 
-    private var foregroundColor: Color {
+    private func resolvedColors(pressed: Bool) -> (fg: Color, bg: Color, border: Color) {
+        let isDark = colorScheme == .dark
         switch variant {
+        case .accent(let theme) where theme == .monochrome:
+            return (
+                .primary,
+                GlassStyleResolver.subtleFill(for: colorScheme, dark: pressed ? 0.22 : 0.15, light: pressed ? 0.14 : 0.09),
+                GlassStyleResolver.subtleStroke(for: colorScheme, dark: 0.28, light: 0.14)
+            )
         case .accent(let theme):
-            if theme == .monochrome {
-                return .primary
-            }
-            return colorScheme == .dark ? Color.white.opacity(0.95) : theme.primaryColor
-        case .subtle:
-            return .primary.opacity(0.84)
-        }
-    }
-
-    private func backgroundColor(pressed: Bool) -> Color {
-        switch variant {
-        case .accent(let theme):
-            if theme == .monochrome {
-                return colorScheme == .dark
-                    ? Color.white.opacity(pressed ? 0.22 : 0.15)
-                    : Color.black.opacity(pressed ? 0.14 : 0.09)
-            }
-            return theme.primaryColor.opacity(
-                colorScheme == .dark
-                    ? (pressed ? 0.36 : 0.26)
-                    : (pressed ? 0.22 : 0.15)
+            return (
+                isDark ? Color.white.opacity(0.95) : theme.primaryColor,
+                theme.primaryColor.opacity(isDark ? (pressed ? 0.36 : 0.26) : (pressed ? 0.22 : 0.15)),
+                theme.primaryColor.opacity(isDark ? 0.48 : 0.34)
             )
         case .subtle:
-            return colorScheme == .dark
-                ? Color.white.opacity(pressed ? 0.14 : 0.08)
-                : Color.black.opacity(pressed ? 0.09 : 0.05)
-        }
-    }
-
-    private var borderColor: Color {
-        switch variant {
-        case .accent(let theme):
-            if theme == .monochrome {
-                return colorScheme == .dark ? Color.white.opacity(0.28) : Color.black.opacity(0.14)
-            }
-            return theme.primaryColor.opacity(colorScheme == .dark ? 0.48 : 0.34)
-        case .subtle:
-            return colorScheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.09)
+            return (
+                .primary.opacity(0.84),
+                GlassStyleResolver.subtleFill(for: colorScheme, dark: pressed ? 0.14 : 0.08, light: pressed ? 0.09 : 0.05),
+                GlassStyleResolver.subtleStroke(for: colorScheme, dark: 0.15, light: 0.09)
+            )
         }
     }
 }
-

@@ -13,8 +13,10 @@ final class HotKeyManager: ObservableObject {
 
     @Published private(set) var conflictWarning: String?
 
+    private static let hotKeySignature = OSType(0x4D49524F) // 'MIRO'
+
     private var eventHandlerRef: EventHandlerRef?
-    private var hotKeyRefs: [EventHotKeyRef?] = []
+    private var hotKeyRefs: [EventHotKeyRef] = []
     private var cancellables = Set<AnyCancellable>()
     private let onTrigger: (Action) -> Void
 
@@ -23,10 +25,7 @@ final class HotKeyManager: ObservableObject {
         self.onTrigger = onTrigger
         Self.active = self
         installHandler()
-        reload(
-            toggle: resolvedSettings.togglePanelShortcut,
-            selection: resolvedSettings.selectionTranslateShortcut
-        )
+        resume(settings: resolvedSettings)
 
         Publishers.CombineLatest(
             resolvedSettings.$togglePanelShortcut,
@@ -41,22 +40,20 @@ final class HotKeyManager: ObservableObject {
     }
 
     deinit {
-        for ref in hotKeyRefs {
-            if let ref { UnregisterEventHotKey(ref) }
-        }
-        if let eventHandlerRef {
-            RemoveEventHandler(eventHandlerRef)
-        }
+        hotKeyRefs.forEach { UnregisterEventHotKey($0) }
+        if let eventHandlerRef { RemoveEventHandler(eventHandlerRef) }
     }
 
     func reload(toggle: HotKeyShortcut, selection: HotKeyShortcut) {
         unregisterAll()
-        var failures: [String] = []
-        if !register(keyCode: toggle.keyCode, modifiers: toggle.carbonModifiers, id: Action.togglePanel.rawValue) {
-            failures.append("唤出面板 \(toggle.compactLabel)")
-        }
-        if !register(keyCode: selection.keyCode, modifiers: selection.carbonModifiers, id: Action.selectionTranslate.rawValue) {
-            failures.append("划词翻译 \(selection.compactLabel)")
+        let registrations: [(HotKeyShortcut, Action, String)] = [
+            (toggle, .togglePanel, "唤出面板"),
+            (selection, .selectionTranslate, "划词翻译")
+        ]
+        let failures = registrations.compactMap { shortcut, action, label in
+            register(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers, id: action.rawValue)
+                ? nil
+                : "\(label) \(shortcut.compactLabel)"
         }
         conflictWarning = failures.isEmpty ? nil : "快捷键注册失败，可能已被系统或其他应用占用：\(failures.joined(separator: "、"))"
     }
@@ -67,25 +64,16 @@ final class HotKeyManager: ObservableObject {
 
     func resume(settings: AppSettings? = nil) {
         let resolvedSettings = settings ?? AppSettings.shared
-        reload(
-            toggle: resolvedSettings.togglePanelShortcut,
-            selection: resolvedSettings.selectionTranslateShortcut
-        )
+        reload(toggle: resolvedSettings.togglePanelShortcut, selection: resolvedSettings.selectionTranslateShortcut)
     }
 
     private func unregisterAll() {
-        for ref in hotKeyRefs {
-            if let ref { UnregisterEventHotKey(ref) }
-        }
-        hotKeyRefs.removeAll()
+        hotKeyRefs.forEach { UnregisterEventHotKey($0) }
+        hotKeyRefs.removeAll(keepingCapacity: true)
     }
 
     private func installHandler() {
-        var eventType = EventTypeSpec(
-            eventClass: OSType(kEventClassKeyboard),
-            eventKind: UInt32(kEventHotKeyPressed)
-        )
-
+        var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         InstallEventHandler(
             GetApplicationEventTarget(),
@@ -105,9 +93,7 @@ final class HotKeyManager: ObservableObject {
                 guard status == noErr, let action = Action(rawValue: hotKeyID.id) else {
                     return OSStatus(eventNotHandledErr)
                 }
-                DispatchQueue.main.async {
-                    manager.onTrigger(action)
-                }
+                DispatchQueue.main.async { manager.onTrigger(action) }
                 return noErr
             },
             1,
@@ -120,15 +106,13 @@ final class HotKeyManager: ObservableObject {
     @discardableResult
     private func register(keyCode: UInt32, modifiers: UInt32, id: UInt32) -> Bool {
         var ref: EventHotKeyRef?
-        let signature = OSType(0x4D49524F) // 'MIRO'
-        let hotKeyID = EventHotKeyID(signature: signature, id: id)
+        let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: id)
         let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
-        if status == noErr {
+        if status == noErr, let ref {
             hotKeyRefs.append(ref)
             return true
-        } else {
-            print("[Miro] Failed to register hotkey id=\(id), status=\(status)")
-            return false
         }
+        print("[Miro] Failed to register hotkey id=\(id), status=\(status)")
+        return false
     }
 }

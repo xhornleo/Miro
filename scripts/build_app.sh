@@ -20,9 +20,15 @@ fi
 echo "==> Building ${APP_NAME} (${CONFIG})..."
 swift build -c "$CONFIG"
 
-BIN_PATH="$(swift build -c "$CONFIG" --show-bin-path)/${APP_NAME}"
+BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+BIN_PATH="${BIN_DIR}/${APP_NAME}"
+RESOURCE_BUNDLE="${BIN_DIR}/${APP_NAME}_${APP_NAME}.bundle"
 if [[ ! -x "$BIN_PATH" ]]; then
     echo "Error: binary not found at $BIN_PATH" >&2
+    exit 1
+fi
+if [[ ! -d "$RESOURCE_BUNDLE" ]]; then
+    echo "Error: resource bundle not found at $RESOURCE_BUNDLE" >&2
     exit 1
 fi
 
@@ -34,6 +40,7 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 chmod +x "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 cp "$ROOT_DIR/assets/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+cp -R "$RESOURCE_BUNDLE" "$APP_BUNDLE/Contents/Resources/"
 
 cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -81,6 +88,7 @@ echo "==> Signing ${APP_BUNDLE}..."
 SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development:/ {print $2; exit}')"
 if [[ -n "$SIGN_IDENTITY" ]]; then
     echo "    Using developer identity: $SIGN_IDENTITY"
+    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP_BUNDLE/Contents/Resources/${APP_NAME}_${APP_NAME}.bundle"
     codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP_BUNDLE"
 else
     echo "    Fallback to ad-hoc signing"

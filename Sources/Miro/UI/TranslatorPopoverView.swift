@@ -3,10 +3,7 @@ import SwiftUI
 struct TranslatorPopoverView: View {
     @ObservedObject var viewModel: TranslationViewModel
     @ObservedObject var settings: AppSettings
-
-    @Binding var isPinned: Bool
-    @Binding var focusToken: Int
-    @Binding var forceEditSourceToken: Int
+    @ObservedObject var panelState: PanelUIState
 
     var onOpenSettings: () -> Void
     var onClose: () -> Void
@@ -19,68 +16,47 @@ struct TranslatorPopoverView: View {
     @State private var swapRotation: Double = 0
 
     private enum InlinePickerDrawer: Equatable {
-        case engine
-        case sourceLanguage
-        case targetLanguage
+        case engine, sourceLanguage, targetLanguage
+
+        @MainActor var title: String {
+            switch self {
+            case .engine: L10n.t(.selectEngine)
+            case .sourceLanguage: L10n.t(.selectSourceLanguage)
+            case .targetLanguage: L10n.t(.selectTargetLanguage)
+            }
+        }
     }
 
     private var theme: PrismAccentTheme { settings.prismTheme }
-    private var glassStyle: Glass {
-        if colorScheme == .light {
-            return settings.glassAppearance == .regular
-                ? .regular.tint(Color.white.opacity(0.68))
-                : .clear.tint(Color.white.opacity(0.38))
-        }
-        return settings.glassAppearance.swiftUIGlass
+    private var glassStyle: Glass { GlassStyleResolver.glass(for: settings.glassAppearance, colorScheme: colorScheme) }
+    private var hairlineStrokeColor: Color { GlassStyleResolver.hairlineBorderColor(for: colorScheme) }
+    private var engineDotColor: Color {
+        if case .custom = settings.selectedEngine { return .purple }
+        return theme.primaryColor
     }
-    private var isCustomEngine: Bool {
-        if case .custom = settings.selectedEngine { return true }
-        return false
-    }
-
     private var isExpandedStage: Bool {
-        viewModel.isTranslating
-        || !viewModel.translatedText.isEmpty
-        || viewModel.errorMessage != nil
-        || !viewModel.dictionaryEntries.isEmpty
+        viewModel.isTranslating || !viewModel.translatedText.isEmpty || viewModel.errorMessage != nil || !viewModel.dictionaryEntries.isEmpty
     }
-
     private var isWordHeroMode: Bool {
         let src = viewModel.sourceText.trimmingCharacters(in: .whitespacesAndNewlines)
         let dst = viewModel.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
         return !src.contains("\n") && src.count <= 26 && !dst.contains("\n") && dst.count <= 20
     }
-
     private var isShortSentenceMode: Bool {
-        let dst = viewModel.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !isWordHeroMode && dst.count <= 95
-    }
-
-    private var hairlineStrokeColor: Color {
-        colorScheme == .dark ? Color.white.opacity(0.20) : Color.black.opacity(0.09)
+        !isWordHeroMode && viewModel.translatedText.trimmingCharacters(in: .whitespacesAndNewlines).count <= 95
     }
 
     var body: some View {
         VStack(spacing: 10) {
             if isExpandedStage {
-                orbitTopBar
-                    .transition(.move(edge: .top).combined(with: .opacity))
-
-                heroCrystalCard
-                    .transition(.scale(scale: 0.97, anchor: .top).combined(with: .opacity))
-
+                orbitTopBar.transition(.move(edge: .top).combined(with: .opacity))
+                heroCrystalCard.transition(.scale(scale: 0.97, anchor: .top).combined(with: .opacity))
                 if !viewModel.translatedText.isEmpty {
-                    LiquidJellyActionDock(
-                        viewModel: viewModel,
-                        theme: theme,
-                        glassStyle: glassStyle
-                    )
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    LiquidJellyActionDock(viewModel: viewModel, theme: theme, glassStyle: glassStyle)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             } else {
-                spotlightCapsuleBar
-                    .transition(.scale(scale: 0.97).combined(with: .opacity))
-
+                spotlightCapsuleBar.transition(.scale(scale: 0.97).combined(with: .opacity))
                 if activeDrawer == .engine {
                     inlineEnginePickerStrip
                         .padding(.horizontal, 8)
@@ -89,36 +65,37 @@ struct TranslatorPopoverView: View {
             }
 
             if viewModel.accessibilityHintVisible {
-                accessibilityPill
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                accessibilityPill.transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .padding(.horizontal, 42)
         .padding(.vertical, 36)
         .frame(width: 532)
         .fixedSize(horizontal: true, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.height
-        } action: { newHeight in
-            onContentHeightChange(newHeight)
-        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onContentHeightChange($0) }
         .animation(.spring(response: 0.30, dampingFraction: 0.86), value: isExpandedStage)
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: activeDrawer)
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: isEditingSource)
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: viewModel.translatedText.isEmpty)
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: viewModel.accessibilityHintVisible)
-        .onChange(of: viewModel.sourceText) { _, newValue in
-            if newValue.isEmpty {
-                isEditingSource = false
-            }
-        }
-        .onChange(of: forceEditSourceToken) { _, _ in
+        .onChange(of: viewModel.sourceText) { _, newValue in if newValue.isEmpty { isEditingSource = false } }
+        .onChange(of: panelState.forceEditSourceToken) { _, _ in
             activeDrawer = nil
-            if isExpandedStage {
-                isEditingSource = true
-            }
-            focusToken += 1
+            if isExpandedStage { isEditingSource = true }
+            panelState.focusToken += 1
         }
+    }
+
+    private func toggleDrawer(_ drawer: InlinePickerDrawer) {
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+            activeDrawer = (activeDrawer == drawer) ? nil : drawer
+        }
+    }
+
+    private func submitTranslation() {
+        activeDrawer = nil
+        isEditingSource = false
+        viewModel.translate()
     }
 
     // MARK: - 态一：极光输入光柱
@@ -130,79 +107,48 @@ struct TranslatorPopoverView: View {
             SubmittableTextView(
                 text: $viewModel.sourceText,
                 placeholder: L10n.t(.inputPlaceholder),
-                shouldFocusToken: focusToken,
+                shouldFocusToken: panelState.focusToken,
                 selectAllOnFocus: true,
-                onSubmit: {
-                    activeDrawer = nil
-                    isEditingSource = false
-                    viewModel.translate()
-                },
+                onSubmit: submitTranslation,
                 onEscape: onClose
             )
             .frame(height: 30)
 
             HStack(spacing: 6) {
                 if !viewModel.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button {
-                        activeDrawer = nil
-                        isEditingSource = false
-                        viewModel.translate()
-                    } label: {
+                    Button(action: submitTranslation) {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 28, height: 28)
-                            .background(
-                                Circle().fill(
-                                    LinearGradient(
-                                        colors: [theme.primaryColor, theme.secondaryColor],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                            )
+                            .background(Circle().fill(LinearGradient(
+                                colors: [theme.primaryColor, theme.secondaryColor],
+                                startPoint: .topLeading, endPoint: .bottomTrailing
+                            )))
                     }
                     .buttonStyle(.plain)
                     .transition(.scale.combined(with: .opacity))
                     .help("回车翻译")
                 }
 
-                Button {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                        activeDrawer = (activeDrawer == .engine) ? nil : .engine
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(isCustomEngine ? Color.purple : theme.primaryColor)
-                            .frame(width: 5.5, height: 5.5)
-                        Text(settings.activeEngineDisplayName)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(colorScheme == .light ? Color.primary.opacity(0.78) : Color.secondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(
-                        Capsule().fill(
+                Button { toggleDrawer(.engine) } label: {
+                    engineLabel(spacing: 5, textColor: colorScheme == .light ? Color.primary.opacity(0.78) : Color.secondary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(Capsule().fill(
                             activeDrawer == .engine
                                 ? theme.primaryColor.opacity(0.16)
-                                : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
-                        )
-                    )
+                                : GlassStyleResolver.subtleFill(for: colorScheme, dark: 0.08, light: 0.06)
+                        ))
                 }
                 .buttonStyle(.plain)
                 .help("切换翻译引擎")
 
-                Button(action: onOpenSettings) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(colorScheme == .light ? Color.primary.opacity(0.68) : Color.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("偏好设置")
+                orbitIconButton(
+                    systemName: "slider.horizontal.3", size: 12, weight: .medium,
+                    tint: colorScheme == .light ? Color.primary.opacity(0.68) : Color.secondary,
+                    help: "偏好设置", action: onOpenSettings
+                )
             }
         }
         .padding(.horizontal, 12)
@@ -215,8 +161,7 @@ struct TranslatorPopoverView: View {
                         colors: colorScheme == .dark
                             ? [Color.white.opacity(0.42), Color.white.opacity(0.10), theme.primaryColor.opacity(0.22)]
                             : [Color.white.opacity(0.92), Color.black.opacity(0.09), theme.primaryColor.opacity(0.20)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+                        startPoint: .topLeading, endPoint: .bottomTrailing
                     ),
                     lineWidth: 0.85
                 )
@@ -224,61 +169,26 @@ struct TranslatorPopoverView: View {
         )
     }
 
-    // MARK: - 岛 1：极致简洁、零黏连、永不崩溃的顶部控制条
+    // MARK: - 岛 1：顶部控制条
 
     private var orbitTopBar: some View {
         HStack(spacing: 8) {
-            // 左侧：一枚干净克制的「引擎 · 语种」轻盈微胶囊（纯 SwiftUI Button，绝不使用原生 Menu）
             HStack(spacing: 0) {
-                Button {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                        activeDrawer = (activeDrawer == .engine) ? nil : .engine
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(isCustomEngine ? Color.purple : theme.primaryColor)
-                            .frame(width: 5.5, height: 5.5)
-                        Text(settings.activeEngineDisplayName)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(activeDrawer == .engine ? theme.primaryColor : .primary.opacity(0.88))
-                            .lineLimit(1)
-                    }
-                    .padding(.leading, 11)
-                    .padding(.trailing, 8)
-                    .frame(height: 28)
-                    .contentShape(Rectangle())
+                orbitSegmentButton(leading: 11, trailing: 8, help: "切换翻译引擎", action: { toggleDrawer(.engine) }) {
+                    engineLabel(spacing: 6, textColor: activeDrawer == .engine ? theme.primaryColor : .primary.opacity(0.88))
                 }
-                .buttonStyle(.plain)
-                .help("切换翻译引擎")
 
-                Text("·")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.quaternary)
+                Text("·").font(.system(size: 12, weight: .bold)).foregroundStyle(.quaternary)
 
-                // 源语言按钮
-                Button {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                        activeDrawer = (activeDrawer == .sourceLanguage) ? nil : .sourceLanguage
-                    }
-                } label: {
+                orbitSegmentButton(leading: 8, trailing: 5, help: "切换源语言", action: { toggleDrawer(.sourceLanguage) }) {
                     Text(shortSourceLabel)
                         .font(.system(size: 11.5, weight: settings.sourceLanguage == .auto ? .regular : .medium))
                         .foregroundStyle(activeDrawer == .sourceLanguage ? theme.primaryColor : .secondary)
-                        .padding(.leading, 8)
-                        .padding(.trailing, 5)
-                        .frame(height: 28)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help("切换源语言")
 
-                // 快速交换按钮（点击旋转 180° 并双向互译）
                 Button {
                     activeDrawer = nil
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.72)) {
-                        swapRotation += 180
-                    }
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.72)) { swapRotation += 180 }
                     viewModel.swapLanguages()
                 } label: {
                     Image(systemName: "arrow.left.arrow.right")
@@ -291,75 +201,77 @@ struct TranslatorPopoverView: View {
                 .buttonStyle(.plain)
                 .help("快速交换源语言与目标语言")
 
-                // 目标语言按钮
-                Button {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                        activeDrawer = (activeDrawer == .targetLanguage) ? nil : .targetLanguage
-                    }
-                } label: {
+                orbitSegmentButton(leading: 5, trailing: 11, help: "切换目标语言", action: { toggleDrawer(.targetLanguage) }) {
                     Text(viewModel.resolvedTargetLanguage.shortLabel)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(activeDrawer == .targetLanguage ? theme.primaryColor : .primary.opacity(0.9))
-                        .padding(.leading, 5)
-                        .padding(.trailing, 11)
-                        .frame(height: 28)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help("切换目标语言")
             }
-            .glassEffect(glassStyle, in: .capsule)
-            .overlay(Capsule().strokeBorder(hairlineStrokeColor, lineWidth: 0.65).allowsHitTesting(false))
+            .glassCapsuleSurface(glassStyle, border: hairlineStrokeColor)
 
             Spacer(minLength: 8)
 
-            // 右侧：收拢为一颗修长干净的微胶囊（零多球黏连）
             HStack(spacing: 2) {
-                Button {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.8)) {
-                        isPinned.toggle()
-                    }
-                } label: {
-                    Image(systemName: isPinned ? "pin.fill" : "pin")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(isPinned ? theme.primaryColor : .secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Circle())
+                orbitIconButton(
+                    systemName: panelState.isPinned ? "pin.fill" : "pin", size: 10.5, weight: .semibold,
+                    tint: panelState.isPinned ? theme.primaryColor : .secondary,
+                    help: panelState.isPinned ? "取消置顶" : "固定置顶"
+                ) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.8)) { panelState.isPinned.toggle() }
                 }
-                .buttonStyle(.plain)
-                .help(isPinned ? "取消置顶" : "固定置顶")
-
-                Button(action: onOpenSettings) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("偏好设置")
-
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("关闭 (Esc)")
+                orbitIconButton(systemName: "slider.horizontal.3", size: 10.5, weight: .semibold, tint: .secondary, help: "偏好设置", action: onOpenSettings)
+                orbitIconButton(systemName: "xmark", size: 9.5, weight: .bold, tint: .secondary, help: "关闭 (Esc)", action: onClose)
             }
             .padding(.horizontal, 4)
-            .glassEffect(glassStyle, in: .capsule)
-            .overlay(Capsule().strokeBorder(hairlineStrokeColor, lineWidth: 0.65).allowsHitTesting(false))
+            .glassCapsuleSurface(glassStyle, border: hairlineStrokeColor)
         }
         .padding(.horizontal, 4)
     }
 
-    private var shortSourceLabel: String {
-        if settings.sourceLanguage != .auto {
-            return settings.sourceLanguage.shortLabel
+    private func engineLabel(spacing: CGFloat, textColor: Color) -> some View {
+        HStack(spacing: spacing) {
+            Circle().fill(engineDotColor).frame(width: 5.5, height: 5.5)
+            Text(settings.activeEngineDisplayName)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(textColor)
+                .lineLimit(1)
         }
+    }
+
+    private func orbitSegmentButton<Label: View>(
+        leading: CGFloat,
+        trailing: CGFloat,
+        help: String,
+        action: @escaping () -> Void,
+        @ViewBuilder label: () -> Label
+    ) -> some View {
+        Button(action: action) {
+            label()
+                .padding(.leading, leading)
+                .padding(.trailing, trailing)
+                .frame(height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private func orbitIconButton(
+        systemName: String, size: CGFloat, weight: Font.Weight, tint: Color, help: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: size, weight: weight))
+                .foregroundStyle(tint)
+                .frame(width: 28, height: 28)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private var shortSourceLabel: String {
+        if settings.sourceLanguage != .auto { return settings.sourceLanguage.shortLabel }
         guard let detected = viewModel.detectedSourceLanguage else { return L10n.t(.autoShort) }
         return LanguageDetector.inferTargetLanguageEnum(from: detected, fallbackText: viewModel.sourceText).shortLabel
     }
@@ -368,90 +280,55 @@ struct TranslatorPopoverView: View {
 
     private var inlineEnginePickerStrip: some View {
         FlowChipsLayout(spacing: 6) {
-            pickerChip(
-                title: L10n.t(.freeTranslate),
-                selected: settings.selectedEngine == .free,
-                accent: theme.primaryColor
-            ) {
-                activeDrawer = nil
+            pickerChip(title: L10n.t(.freeTranslate), selected: settings.selectedEngine == .free, accent: theme.primaryColor) {
                 viewModel.selectEngine(.free)
             }
-
             ForEach(settings.customModels) { model in
-                pickerChip(
-                    title: model.name,
-                    selected: settings.selectedEngine == .custom(model.id),
-                    accent: .purple
-                ) {
-                    activeDrawer = nil
+                pickerChip(title: model.name, selected: settings.selectedEngine == .custom(model.id), accent: .purple) {
                     viewModel.selectEngine(.custom(model.id))
                 }
             }
-
             Button {
                 activeDrawer = nil
                 onOpenSettings()
             } label: {
                 HStack(spacing: 3) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 9.5, weight: .bold))
-                    Text(L10n.t(.configureModels))
-                        .font(.system(size: 11, weight: .medium))
+                    Image(systemName: "plus").font(.system(size: 9.5, weight: .bold))
+                    Text(L10n.t(.configureModels)).font(.system(size: 11, weight: .medium))
                 }
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4.5)
-                .background(
-                    Capsule().strokeBorder(
-                        colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.12),
-                        style: StrokeStyle(lineWidth: 0.75, dash: [3, 2])
-                    )
-                )
+                .background(Capsule().strokeBorder(
+                    GlassStyleResolver.subtleStroke(for: colorScheme, dark: 0.16, light: 0.12),
+                    style: StrokeStyle(lineWidth: 0.75, dash: [3, 2])
+                ))
             }
             .buttonStyle(.plain)
         }
     }
 
-    private var inlineSourceLanguagePickerStrip: some View {
+    private func languagePickerStrip(isTarget: Bool) -> some View {
         FlowChipsLayout(spacing: 6) {
             ForEach(TargetLanguage.allCases) { lang in
-                pickerChip(
-                    title: lang.localizedDisplayName,
-                    selected: settings.sourceLanguage == lang,
-                    accent: theme.primaryColor
-                ) {
-                    activeDrawer = nil
-                    viewModel.selectSourceLanguage(lang)
+                let selected: Bool = isTarget
+                    ? ((lang == .auto && !settings.hasUserCustomizedTargetLanguage)
+                        || (lang != .auto && settings.hasUserCustomizedTargetLanguage && settings.targetLanguage == lang)
+                        || (lang == settings.targetLanguage && !settings.hasUserCustomizedTargetLanguage && lang != .auto))
+                        && (lang != .auto || !settings.hasUserCustomizedTargetLanguage)
+                    : (settings.sourceLanguage == lang)
+                pickerChip(title: lang.localizedDisplayName, selected: selected, accent: theme.primaryColor) {
+                    if isTarget { viewModel.selectTargetLanguage(lang) } else { viewModel.selectSourceLanguage(lang) }
                 }
             }
         }
     }
 
-    private var inlineTargetLanguagePickerStrip: some View {
-        FlowChipsLayout(spacing: 6) {
-            ForEach(TargetLanguage.allCases) { lang in
-                let isSelected = (lang == .auto && !settings.hasUserCustomizedTargetLanguage)
-                    || (lang != .auto && settings.hasUserCustomizedTargetLanguage && settings.targetLanguage == lang)
-                    || (lang == settings.targetLanguage && !settings.hasUserCustomizedTargetLanguage && lang != .auto)
-                pickerChip(
-                    title: lang.localizedDisplayName,
-                    selected: isSelected && (lang != .auto || !settings.hasUserCustomizedTargetLanguage),
-                    accent: theme.primaryColor
-                ) {
-                    activeDrawer = nil
-                    viewModel.selectTargetLanguage(lang)
-                }
-            }
-        }
-    }
-
-    private func pickerChip(
-        title: String,
-        selected: Bool,
-        accent: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
+    private func pickerChip(title: String, selected: Bool, accent: Color, action: @escaping () -> Void) -> some View {
+        Button {
+            activeDrawer = nil
+            action()
+        } label: {
             Text(title)
                 .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
                 .foregroundStyle(selected ? accent : .primary.opacity(0.84))
@@ -459,17 +336,10 @@ struct TranslatorPopoverView: View {
                 .padding(.vertical, 4.5)
                 .background(
                     Capsule()
-                        .fill(
-                            selected
-                                ? accent.opacity(colorScheme == .dark ? 0.22 : 0.14)
-                                : (colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.045))
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(
-                                selected ? accent.opacity(0.45) : .clear,
-                                lineWidth: 0.75
-                            )
-                        )
+                        .fill(selected
+                            ? accent.opacity(colorScheme == .dark ? 0.22 : 0.14)
+                            : GlassStyleResolver.subtleFill(for: colorScheme, dark: 0.06, light: 0.045))
+                        .overlay(Capsule().strokeBorder(selected ? accent.opacity(0.45) : .clear, lineWidth: 0.75))
                 )
         }
         .buttonStyle(.plain)
@@ -479,45 +349,31 @@ struct TranslatorPopoverView: View {
 
     private var heroCrystalCard: some View {
         VStack(alignment: .leading, spacing: 13) {
-            // 内嵌展开的引擎、源语言或目标语言快捷切换区
             if let drawer = activeDrawer {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text(drawerTitle(for: drawer))
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.tertiary)
+                        Text(drawer.title).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.tertiary)
                         Spacer()
                         Button {
-                            withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
-                                activeDrawer = nil
-                            }
+                            withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) { activeDrawer = nil }
                         } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.tertiary)
+                            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
                         }
                         .buttonStyle(.plain)
                     }
-
                     switch drawer {
-                    case .engine:
-                        inlineEnginePickerStrip
-                    case .sourceLanguage:
-                        inlineSourceLanguagePickerStrip
-                    case .targetLanguage:
-                        inlineTargetLanguagePickerStrip
+                    case .engine: inlineEnginePickerStrip
+                    case .sourceLanguage: languagePickerStrip(isTarget: false)
+                    case .targetLanguage: languagePickerStrip(isTarget: true)
                     }
                 }
                 .padding(.bottom, 4)
                 .transition(.opacity.combined(with: .move(edge: .top)))
-
                 hairlineDivider
             }
 
             collapsibleSourceHeader
-
             hairlineDivider
-
             translationHeroStage
         }
         .padding(.horizontal, 22)
@@ -528,34 +384,17 @@ struct TranslatorPopoverView: View {
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
                     .strokeBorder(hairlineStrokeColor, lineWidth: 0.65)
                 if viewModel.isTranslating {
-                    PrismaticEdgeOverlay(
-                        theme: theme,
-                        isAnimating: true,
-                        cornerRadius: 26
-                    )
+                    PrismaticEdgeOverlay(theme: theme, isAnimating: true, cornerRadius: 26)
                 }
             }
             .allowsHitTesting(false)
         )
     }
 
-    private func drawerTitle(for drawer: InlinePickerDrawer) -> String {
-        switch drawer {
-        case .engine: return L10n.t(.selectEngine)
-        case .sourceLanguage: return L10n.t(.selectSourceLanguage)
-        case .targetLanguage: return L10n.t(.selectTargetLanguage)
-        }
-    }
-
     private var hairlineDivider: some View {
         LinearGradient(
-            colors: [
-                Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.08),
-                Color.primary.opacity(0.03),
-                .clear
-            ],
-            startPoint: .leading,
-            endPoint: .trailing
+            colors: [Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.08), Color.primary.opacity(0.03), .clear],
+            startPoint: .leading, endPoint: .trailing
         )
         .frame(height: 0.75)
     }
@@ -567,39 +406,27 @@ struct TranslatorPopoverView: View {
                 SubmittableTextView(
                     text: $viewModel.sourceText,
                     placeholder: L10n.t(.editPlaceholder),
-                    shouldFocusToken: focusToken,
+                    shouldFocusToken: panelState.focusToken,
                     selectAllOnFocus: true,
-                    onSubmit: {
-                        isEditingSource = false
-                        viewModel.translate()
-                    },
-                    onEscape: {
-                        isEditingSource = false
-                    }
+                    onSubmit: submitTranslation,
+                    onEscape: { isEditingSource = false }
                 )
                 .frame(height: 60)
 
                 HStack(spacing: 8) {
-                    Text(L10n.t(.editHints))
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
+                    Text(L10n.t(.editHints)).font(.system(size: 10.5)).foregroundStyle(.tertiary)
                     Spacer()
                     Button(L10n.t(.clear)) {
                         viewModel.clear()
                         isEditingSource = false
-                        focusToken += 1
+                        panelState.focusToken += 1
                     }
                     .buttonStyle(LucidButtonStyle(variant: .subtle, compact: true))
 
-                    Button {
-                        isEditingSource = false
-                        viewModel.translate()
-                    } label: {
+                    Button(action: submitTranslation) {
                         HStack(spacing: 4) {
                             Text(L10n.t(.translateAction))
-                            Image(systemName: "return")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .opacity(0.75)
+                            Image(systemName: "return").font(.system(size: 9.5, weight: .semibold)).opacity(0.75)
                         }
                     }
                     .buttonStyle(LucidButtonStyle(variant: .accent(theme), compact: true))
@@ -614,7 +441,7 @@ struct TranslatorPopoverView: View {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     isEditingSource = true
-                    focusToken += 1
+                    panelState.focusToken += 1
                 }
                 .help("点击编辑原文，回车重新翻译")
         }
@@ -624,21 +451,14 @@ struct TranslatorPopoverView: View {
     private var translationHeroStage: some View {
         if let error = viewModel.errorMessage {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 15))
-                    .foregroundStyle(.orange)
-                Text(error)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(.primary.opacity(0.9))
-                    .textSelection(.enabled)
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 15)).foregroundStyle(.orange)
+                Text(error).font(.system(size: 13.5)).foregroundStyle(.primary.opacity(0.9)).textSelection(.enabled)
             }
             .padding(.vertical, 6)
         } else if viewModel.isTranslating && viewModel.translatedText.isEmpty {
             HStack(spacing: 10) {
                 PrismOrbView(theme: theme, isActive: true, size: 22)
-                Text(L10n.t(.translating))
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.secondary)
+                Text(L10n.t(.translating)).font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary)
             }
             .padding(.vertical, 14)
         } else {
@@ -654,71 +474,12 @@ struct TranslatorPopoverView: View {
 
                     if viewModel.isTranslating {
                         HStack(spacing: 6) {
-                            Circle()
-                                .fill(theme.primaryColor)
-                                .frame(width: 6, height: 6)
-                            Text(L10n.t(.streaming))
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.tertiary)
+                            Circle().fill(theme.primaryColor).frame(width: 6, height: 6)
+                            Text(L10n.t(.streaming)).font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary)
                         }
                     }
 
-                    if !viewModel.dictionaryEntries.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            ForEach(viewModel.dictionaryEntries) { entry in
-                                HStack(alignment: .top, spacing: 8) {
-                                    Text(entry.partOfSpeech)
-                                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.92) : theme.primaryColor)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3.5)
-                                        .background(
-                                            Capsule().fill(
-                                                theme.primaryColor.opacity(colorScheme == .dark ? 0.34 : 0.14)
-                                            )
-                                        )
-                                        .fixedSize()
-
-                                    FlowChipsLayout(spacing: 6) {
-                                        ForEach(entry.meanings, id: \.self) { meaning in
-                                            let isHovered = hoveredDictWord == meaning
-                                            Button {
-                                                viewModel.copySnippet(meaning, side: .target, toast: "已复制「\(meaning)」")
-                                            } label: {
-                                                Text(meaning)
-                                                    .font(.system(size: 12.5, weight: .regular))
-                                                    .foregroundStyle(.primary.opacity(isHovered ? 1 : 0.85))
-                                                    .padding(.horizontal, 9)
-                                                    .padding(.vertical, 3.5)
-                                                    .background(
-                                                        Capsule()
-                                                            .fill(
-                                                                colorScheme == .dark
-                                                                    ? Color.white.opacity(isHovered ? 0.14 : 0.065)
-                                                                    : Color.black.opacity(isHovered ? 0.09 : 0.045)
-                                                            )
-                                                            .overlay(
-                                                                Capsule().strokeBorder(
-                                                                    colorScheme == .dark
-                                                                        ? Color.white.opacity(isHovered ? 0.30 : 0.12)
-                                                                        : Color.black.opacity(isHovered ? 0.14 : 0.06),
-                                                                    lineWidth: 0.6
-                                                                )
-                                                            )
-                                                    )
-                                            }
-                                            .buttonStyle(.plain)
-                                            .onHover { hovering in
-                                                hoveredDictWord = hovering ? meaning : nil
-                                            }
-                                            .help("点击复制该释义")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.top, 2)
-                    }
+                    if !viewModel.dictionaryEntries.isEmpty { dictionarySection }
                 }
                 .padding(.vertical, 2)
             }
@@ -726,50 +487,74 @@ struct TranslatorPopoverView: View {
         }
     }
 
-    private var heroTranslationFont: Font {
-        if isWordHeroMode {
-            return .system(size: 30, weight: .medium, design: .rounded)
-        } else if isShortSentenceMode {
-            return .system(size: 19.5, weight: .regular)
-        } else {
-            return .system(size: 15.5, weight: .regular)
+    private var dictionarySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(viewModel.dictionaryEntries) { entry in
+                HStack(alignment: .top, spacing: 8) {
+                    Text(entry.partOfSpeech)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.92) : theme.primaryColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(theme.primaryColor.opacity(colorScheme == .dark ? 0.34 : 0.14)))
+                        .fixedSize()
+
+                    FlowChipsLayout(spacing: 6) {
+                        ForEach(entry.meanings, id: \.self) { meaning in
+                            let isHovered = hoveredDictWord == meaning
+                            Button {
+                                viewModel.copySnippet(meaning, side: .target, toast: "已复制「\(meaning)」")
+                            } label: {
+                                Text(meaning)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(.primary.opacity(isHovered ? 1 : 0.85))
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 3.5)
+                                    .background(
+                                        Capsule()
+                                            .fill(GlassStyleResolver.subtleFill(for: colorScheme, dark: isHovered ? 0.14 : 0.065, light: isHovered ? 0.09 : 0.045))
+                                            .overlay(Capsule().strokeBorder(
+                                                GlassStyleResolver.subtleStroke(for: colorScheme, dark: isHovered ? 0.30 : 0.12, light: isHovered ? 0.14 : 0.06),
+                                                lineWidth: 0.6
+                                            ))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .onHover { hoveredDictWord = $0 ? meaning : nil }
+                            .help("点击复制该释义")
+                        }
+                    }
+                }
+            }
         }
+        .padding(.top, 2)
+    }
+
+    private var heroTranslationFont: Font {
+        isWordHeroMode ? .system(size: 30, weight: .medium, design: .rounded) : .system(size: isShortSentenceMode ? 19.5 : 15.5)
     }
 
     // MARK: - 权限轻提示微胶囊
 
     private var accessibilityPill: some View {
         HStack(spacing: 8) {
-            Image(systemName: "hand.raised.circle.fill")
-                .foregroundStyle(.orange)
-                .font(.system(size: 13))
-
+            Image(systemName: "hand.raised.circle.fill").foregroundStyle(.orange).font(.system(size: 13))
             Text("\(L10n.t(.accessibilityBannerPrefix)) \(settings.selectionTranslateShortcut.compactLabel)")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
+                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 4)
-
             Button(L10n.t(.openSettingsShort)) {
                 _ = SelectionCaptureManager.hasAccessibilityPermission(prompt: true)
                 SelectionCaptureManager.openAccessibilitySettings()
             }
             .buttonStyle(LucidButtonStyle(variant: .accent(theme), compact: true))
-
-            Button {
-                viewModel.accessibilityHintVisible = false
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(.tertiary)
+            Button { viewModel.accessibilityHintVisible = false } label: {
+                Image(systemName: "xmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(.tertiary)
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .glassEffect(glassStyle.tint(.orange.opacity(0.14)), in: .capsule)
-        .overlay(Capsule().strokeBorder(hairlineStrokeColor, lineWidth: 0.65).allowsHitTesting(false))
+        .glassCapsuleSurface(glassStyle.tint(.orange.opacity(0.14)), border: hairlineStrokeColor)
     }
 }
 
@@ -777,40 +562,31 @@ struct TranslatorPopoverView: View {
 struct FlowChipsLayout: Layout {
     var spacing: CGFloat = 6
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? 320
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-
+    private func computePositions(maxWidth: CGFloat, subviews: Subviews) -> ([(CGPoint, CGSize)], CGFloat) {
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
+        var items: [(CGPoint, CGSize)] = []
+        items.reserveCapacity(subviews.count)
         for subview in subviews {
             let size = subview.sizeThatFits(.unspecified)
             if x + size.width > maxWidth && x > 0 {
-                x = 0
-                y += rowHeight + spacing
-                rowHeight = 0
+                x = 0; y += rowHeight + spacing; rowHeight = 0
             }
+            items.append((CGPoint(x: x, y: y), size))
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
-        return CGSize(width: maxWidth, height: y + rowHeight)
+        return (items, y + rowHeight)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? 320
+        return CGSize(width: w, height: computePositions(maxWidth: w, subviews: subviews).1)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x + size.width > bounds.maxX && x > bounds.minX {
-                x = bounds.minX
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
+        let (items, _) = computePositions(maxWidth: bounds.width, subviews: subviews)
+        for (subview, item) in zip(subviews, items) {
+            subview.place(at: CGPoint(x: bounds.minX + item.0.x, y: bounds.minY + item.0.y), proposal: ProposedViewSize(item.1))
         }
     }
 }

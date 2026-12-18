@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import SwiftUI
 
-/// 原生 activeAlways 追踪视图：即使 App 处于非激活状态，鼠标滑入光珠也能 100% 实时收到 mouseEntered/mouseExited 与单击
+/// 原生 activeAlways 追踪视图：即使 App 处于非激活状态，鼠标滑入光珠也能实时收到 mouseEntered/mouseExited 与单击
 final class HoverTrackingView: NSView {
     var onHoverChanged: ((Bool) -> Void)?
     var onClicked: (() -> Void)?
@@ -11,9 +11,7 @@ final class HoverTrackingView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let existing = trackingArea {
-            removeTrackingArea(existing)
-        }
+        if let existing = trackingArea { removeTrackingArea(existing) }
         // 只追踪中央 38x38 的实际光珠热区，忽略外围透明投影留白
         let hitSize: CGFloat = 38
         let hitRect = NSRect(
@@ -22,12 +20,7 @@ final class HoverTrackingView: NSView {
             width: hitSize,
             height: hitSize
         )
-        let area = NSTrackingArea(
-            rect: hitRect,
-            options: [.mouseEnteredAndExited, .activeAlways],
-            owner: self,
-            userInfo: nil
-        )
+        let area = NSTrackingArea(rect: hitRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
         addTrackingArea(area)
         trackingArea = area
     }
@@ -47,12 +40,18 @@ final class HoverTrackingView: NSView {
     }
 }
 
+@MainActor
+private final class OrbHoverState: ObservableObject {
+    @Published var isHovered = false
+}
+
 /// 划词后在鼠标旁浮现的微型液态棱镜触发光珠：严格校验确实存在选中文本后才出现，杜绝滑条、滚动条、目录、按钮等误触
 @MainActor
 final class SelectionOrbController {
     private let settings: AppSettings
     private let selectionManager: SelectionCaptureManager
     private let onTriggerWithText: (String) -> Void
+    private let orbState = OrbHoverState()
 
     private var orbPanel: NSPanel?
     private var trackingView: HoverTrackingView?
@@ -70,60 +69,31 @@ final class SelectionOrbController {
     private var verifyTask: Task<Void, Never>?
     private var autoDismissTask: Task<Void, Never>?
     private var hoverTriggerTask: Task<Void, Never>?
-    private var isHovered: Bool = false
 
     private let panelSize: CGFloat = 68
 
-    /// 完全不需要划词浮标的系统/文件管理类应用
     private static let ignoredBundleIDs: Set<String> = [
-        "com.apple.finder",
-        "com.apple.dock",
-        "com.apple.systempreferences",
-        "com.apple.SystemSettings",
-        "com.apple.loginwindow",
-        "com.apple.controlcenter",
-        "com.apple.notificationcenterui"
+        "com.apple.finder", "com.apple.dock", "com.apple.systempreferences",
+        "com.apple.SystemSettings", "com.apple.loginwindow",
+        "com.apple.controlcenter", "com.apple.notificationcenterui"
     ]
 
-    /// 不做无痕 Cmd+C 探测的特殊应用（只走纯 AX 读选区，避免远程桌面/虚拟机等异常）
     private static let noSilentCopyBundleKeywords: [String] = [
-        "com.microsoft.rdc",
-        "com.teamviewer",
-        "tv.parsec",
-        "com.parallels",
-        "com.vmware",
-        "com.utmapp"
+        "com.microsoft.rdc", "com.teamviewer", "tv.parsec",
+        "com.parallels", "com.vmware", "com.utmapp"
     ]
 
     /// 明确属于文本元素的角色：命中后直接放行进入选区验真，绝不向上查父级误杀列表/表格里的文字
     private static let textElementAXRoles: Set<String> = [
-        "AXStaticText",
-        "AXTextArea",
-        "AXTextField",
-        "AXLink",
-        "AXHeading",
-        "AXWebArea"
+        "AXStaticText", "AXTextArea", "AXTextField", "AXLink", "AXHeading", "AXWebArea"
     ]
 
     /// 纯粹的交互控件角色（不含容器类 AXWindow/AXList/AXRow/AXCell，避免误杀网页列表与文档中的正常文字）
     private static let interactiveControlAXRoles: Set<String> = [
-        "AXSlider",
-        "AXValueIndicator",
-        "AXIncrementor",
-        "AXScrollBar",
-        "AXSplitter",
-        "AXButton",
-        "AXCheckBox",
-        "AXRadioButton",
-        "AXPopUpButton",
-        "AXMenuButton",
-        "AXMenuItem",
-        "AXMenu",
-        "AXToolbar",
-        "AXTabButton",
-        "AXTitleBar",
-        "AXGrowArea",
-        "AXDisclosureTriangle"
+        "AXSlider", "AXValueIndicator", "AXIncrementor", "AXScrollBar", "AXSplitter",
+        "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton",
+        "AXMenuItem", "AXMenu", "AXToolbar", "AXTabButton", "AXTitleBar",
+        "AXGrowArea", "AXDisclosureTriangle"
     ]
 
     init(
@@ -138,17 +108,17 @@ final class SelectionOrbController {
     }
 
     deinit {
-        if let m = mouseDownMonitor { NSEvent.removeMonitor(m) }
-        if let m = mouseUpMonitor { NSEvent.removeMonitor(m) }
-        if let m = mouseMoveMonitor { NSEvent.removeMonitor(m) }
-        if let m = dismissEventMonitor { NSEvent.removeMonitor(m) }
+        [mouseDownMonitor, mouseUpMonitor, mouseMoveMonitor, dismissEventMonitor]
+            .compactMap { $0 }
+            .forEach(NSEvent.removeMonitor)
     }
 
     func hide() {
         verifyTask?.cancel()
         autoDismissTask?.cancel()
         hoverTriggerTask?.cancel()
-        isHovered = false
+        removeMouseMoveMonitor()
+        orbState.isHovered = false
         cachedSelectedText = nil
         guard let panel = orbPanel, panel.isVisible else { return }
         panel.orderOut(nil)
@@ -172,70 +142,55 @@ final class SelectionOrbController {
         }
 
         mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
-            Task { @MainActor [weak self] in
-                self?.handleGlobalMouseUp(event: event)
-            }
-        }
-
-        mouseMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.handleGlobalMouseMoved()
-            }
+            Task { @MainActor [weak self] in self?.handleGlobalMouseUp(event: event) }
         }
 
         dismissEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .scrollWheel, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.hide()
-            }
+            Task { @MainActor [weak self] in self?.hide() }
+        }
+    }
+
+    private func installMouseMoveMonitorIfNeeded() {
+        guard mouseMoveMonitor == nil else { return }
+        mouseMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.handleGlobalMouseMoved() }
+        }
+    }
+
+    private func removeMouseMoveMonitor() {
+        if let monitor = mouseMoveMonitor {
+            NSEvent.removeMonitor(monitor)
+            mouseMoveMonitor = nil
         }
     }
 
     private func handleGlobalMouseUp(event: NSEvent) {
-        guard settings.selectionOrbEnabled else { return }
-        guard !NSApp.isActive else { return }
-
-        let blockingMods = event.modifierFlags.intersection([.command, .option, .control])
-        if !blockingMods.isEmpty {
-            mouseDownLocation = nil
-            return
-        }
-
-        let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
-        if Self.ignoredBundleIDs.contains(frontBundle) {
-            mouseDownLocation = nil
-            return
-        }
-
-        let upLoc = NSEvent.mouseLocation
         let downLoc = mouseDownLocation
         mouseDownLocation = nil
 
-        let isDoubleClickWord = event.clickCount == 2
-        var isDragSelection = false
+        guard settings.selectionOrbEnabled, !NSApp.isActive else { return }
+        guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return }
 
-        if let downLoc {
-            let distance = hypot(upLoc.x - downLoc.x, upLoc.y - downLoc.y)
-            let duration = Date().timeIntervalSince(mouseDownTime)
-            if distance >= 12 && duration >= 0.05 && duration <= 5.0 {
-                isDragSelection = true
-            }
-        }
+        let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        guard !Self.ignoredBundleIDs.contains(frontBundle) else { return }
+
+        let upLoc = NSEvent.mouseLocation
+        let dragDistance = downLoc.map { hypot(upLoc.x - $0.x, upLoc.y - $0.y) } ?? 0
+        let duration = Date().timeIntervalSince(mouseDownTime)
+        let isDoubleClickWord = event.clickCount == 2
+        let isDragSelection = downLoc != nil && dragDistance >= 12 && duration >= 0.05 && duration <= 5.0
 
         guard isDoubleClickWord || isDragSelection else { return }
+        guard SelectionCaptureManager.hasAccessibilityPermission(prompt: false) else { return }
 
-        if let screen = NSScreen.screens.first(where: { NSMouseInRect(upLoc, $0.frame, false) }) {
-            if upLoc.y > screen.visibleFrame.maxY - 8 {
-                return
-            }
+        if let screen = NSScreen.screens.first(where: { NSMouseInRect(upLoc, $0.frame, false) }),
+           upLoc.y > screen.visibleFrame.maxY - 8 {
+            return
         }
 
         // 先快速拦截起点或终点直接落在滑条、滚动条、按钮等纯交互控件上的操作
-        if let downLoc, isHitPointInteractiveControl(at: downLoc) {
-            return
-        }
-        if isHitPointInteractiveControl(at: upLoc) {
-            return
-        }
+        if isHitPointInteractiveControl(at: upLoc) { return }
+        if let downLoc, dragDistance >= 4, isHitPointInteractiveControl(at: downLoc) { return }
 
         let allowSilentCopy = !Self.noSilentCopyBundleKeywords.contains {
             frontBundle.localizedCaseInsensitiveContains($0)
@@ -245,7 +200,7 @@ final class SelectionOrbController {
         verifyTask?.cancel()
         verifyTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            try? await Task.sleep(for: .milliseconds(35))
+            try? await Task.sleep(for: .milliseconds(30))
             guard !Task.isCancelled, !NSApp.isActive else { return }
 
             guard let verifiedText = await self.selectionManager.verifyRealSelectedText(
@@ -262,42 +217,19 @@ final class SelectionOrbController {
     }
 
     private func isHitPointInteractiveControl(at cocoaPoint: NSPoint) -> Bool {
-        guard SelectionCaptureManager.hasAccessibilityPermission(prompt: false),
-              let mainScreenHeight = NSScreen.screens.first?.frame.height else {
-            return false
-        }
-
-        let systemWide = AXUIElementCreateSystemWide()
-        let quartzPoint = CGPoint(x: cocoaPoint.x, y: mainScreenHeight - cocoaPoint.y)
-        var hitRef: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(systemWide, Float(quartzPoint.x), Float(quartzPoint.y), &hitRef) == .success,
-              let hitElement = hitRef else {
-            return false
-        }
+        guard let hitElement = AXHelper.elementAtPosition(cocoaPoint) else { return false }
 
         // 若直接命中文本/网页节点，立刻放行
-        var firstRoleRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(hitElement, kAXRoleAttribute as CFString, &firstRoleRef) == .success,
-           let firstRole = firstRoleRef as? String {
-            if Self.textElementAXRoles.contains(firstRole) {
-                return false
-            }
-            if Self.interactiveControlAXRoles.contains(firstRole) {
-                return true
-            }
+        if let firstRole = AXHelper.copyStringAttribute(kAXRoleAttribute, from: hitElement) {
+            if Self.textElementAXRoles.contains(firstRole) { return false }
+            if Self.interactiveControlAXRoles.contains(firstRole) { return true }
         }
 
         // 仅再往上检查 1 层直接父级，用于识别嵌套在滑条里的 thumb 子元素
-        var parentRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(hitElement, kAXParentAttribute as CFString, &parentRef) == .success,
-           let parentRef {
-            let parentEl = parentRef as! AXUIElement
-            var parentRoleRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(parentEl, kAXRoleAttribute as CFString, &parentRoleRef) == .success,
-               let parentRole = parentRoleRef as? String,
-               Self.interactiveControlAXRoles.contains(parentRole) {
-                return true
-            }
+        if let parent = AXHelper.copyParent(of: hitElement),
+           let parentRole = AXHelper.copyStringAttribute(kAXRoleAttribute, from: parent),
+           Self.interactiveControlAXRoles.contains(parentRole) {
+            return true
         }
 
         return false
@@ -306,23 +238,18 @@ final class SelectionOrbController {
     private func handleGlobalMouseMoved() {
         guard let panel = orbPanel, panel.isVisible else { return }
         let mouse = NSEvent.mouseLocation
-        let dist = hypot(mouse.x - orbCenterLocation.x, mouse.y - orbCenterLocation.y)
-
-        if !isHovered && dist > 180 {
+        if !orbState.isHovered && hypot(mouse.x - orbCenterLocation.x, mouse.y - orbCenterLocation.y) > 180 {
             hide()
         }
     }
 
     private func handleHoverStateChanged(_ hovered: Bool) {
         guard let panel = orbPanel, panel.isVisible else { return }
-        isHovered = hovered
-        updateOrbView()
+        orbState.isHovered = hovered
 
         if hovered {
             autoDismissTask?.cancel()
-            if settings.selectionOrbHoverTrigger {
-                scheduleHoverFire()
-            }
+            if settings.selectionOrbHoverTrigger { scheduleHoverFire() }
         } else {
             hoverTriggerTask?.cancel()
             scheduleAutoDismiss(seconds: 2.5)
@@ -333,7 +260,7 @@ final class SelectionOrbController {
         hoverTriggerTask?.cancel()
         hoverTriggerTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(90))
-            guard !Task.isCancelled, let self, self.isHovered else { return }
+            guard !Task.isCancelled, let self, self.orbState.isHovered else { return }
             self.triggerNow()
         }
     }
@@ -342,19 +269,15 @@ final class SelectionOrbController {
         autoDismissTask?.cancel()
         autoDismissTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled else { return }
-            if self?.isHovered == false {
-                self?.hide()
-            }
+            guard !Task.isCancelled, let self, !self.orbState.isHovered else { return }
+            self.hide()
         }
     }
 
     private func triggerNow() {
         let text = cachedSelectedText
         hide()
-        if let text, !text.isEmpty {
-            onTriggerWithText(text)
-        }
+        if let text, !text.isEmpty { onTriggerWithText(text) }
     }
 
     // MARK: - Orb Panel Presentation
@@ -363,25 +286,22 @@ final class SelectionOrbController {
         ensureOrbPanel()
         guard let panel = orbPanel else { return }
 
-        isHovered = false
-        updateOrbView()
+        orbState.isHovered = false
 
         let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-
-        var origin = NSPoint(
-            x: mouse.x + 12 - (panelSize - 32) / 2,
-            y: mouse.y + 8 - (panelSize - 32) / 2
+        let marginOffset = (panelSize - 32) / 2
+        let origin = NSPoint(
+            x: min(max(mouse.x + 12 - marginOffset, visible.minX + 6), visible.maxX - panelSize - 6),
+            y: min(max(mouse.y + 8 - marginOffset, visible.minY + 6), visible.maxY - panelSize - 6)
         )
-        origin.x = min(max(origin.x, visible.minX + 6), visible.maxX - panelSize - 6)
-        origin.y = min(max(origin.y, visible.minY + 6), visible.maxY - panelSize - 6)
 
         panel.setFrameOrigin(origin)
         orbCenterLocation = NSPoint(x: origin.x + panelSize / 2, y: origin.y + panelSize / 2)
+        installMouseMoveMonitorIfNeeded()
 
         panel.alphaValue = 0
         panel.orderFrontRegardless()
-
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.14
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -394,12 +314,8 @@ final class SelectionOrbController {
     private func ensureOrbPanel() {
         guard orbPanel == nil else { return }
 
-        let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: panelSize, height: panelSize),
-            styleMask: [.nonactivatingPanel, .borderless],
-            backing: .buffered,
-            defer: false
-        )
+        let frame = NSRect(x: 0, y: 0, width: panelSize, height: panelSize)
+        let panel = NSPanel(contentRect: frame, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -410,20 +326,16 @@ final class SelectionOrbController {
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
 
-        let tracker = HoverTrackingView(frame: NSRect(x: 0, y: 0, width: panelSize, height: panelSize))
+        let tracker = HoverTrackingView(frame: frame)
         tracker.autoresizingMask = [.width, .height]
         tracker.onHoverChanged = { [weak self] hovered in
-            Task { @MainActor [weak self] in
-                self?.handleHoverStateChanged(hovered)
-            }
+            Task { @MainActor [weak self] in self?.handleHoverStateChanged(hovered) }
         }
         tracker.onClicked = { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.triggerNow()
-            }
+            Task { @MainActor [weak self] in self?.triggerNow() }
         }
 
-        let host = NSHostingView(rootView: makeOrbView())
+        let host = NSHostingView(rootView: SelectionTriggerOrbView(settings: settings, state: orbState))
         host.frame = tracker.bounds
         host.autoresizingMask = [.width, .height]
         host.wantsLayer = true
@@ -432,36 +344,26 @@ final class SelectionOrbController {
         tracker.addSubview(host)
         panel.contentView = tracker
 
-        self.orbPanel = panel
-        self.trackingView = tracker
-        self.hostingView = host
-    }
-
-    private func makeOrbView() -> SelectionTriggerOrbView {
-        SelectionTriggerOrbView(
-            settings: settings,
-            isHovered: isHovered
-        )
-    }
-
-    private func updateOrbView() {
-        hostingView?.rootView = makeOrbView()
+        orbPanel = panel
+        trackingView = tracker
+        hostingView = host
     }
 }
 
 private struct SelectionTriggerOrbView: View {
     @ObservedObject var settings: AppSettings
-    let isHovered: Bool
+    @ObservedObject var state: OrbHoverState
 
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let hovered = state.isHovered
         let baseGlass: Glass = colorScheme == .light
             ? (settings.glassAppearance == .regular ? .regular.tint(Color.white.opacity(0.68)) : .clear.tint(Color.white.opacity(0.38)))
             : settings.glassAppearance.swiftUIGlass
 
         return ZStack {
-            if isHovered {
+            if hovered {
                 Circle()
                     .fill(settings.prismTheme.primaryColor.opacity(0.32))
                     .frame(width: 36, height: 36)
@@ -474,23 +376,15 @@ private struct SelectionTriggerOrbView: View {
                 size: 16
             )
             .frame(width: 32, height: 32)
-            .glassEffect(
-                isHovered
-                    ? baseGlass.tint(settings.prismTheme.primaryColor.opacity(0.24))
-                    : baseGlass,
-                in: .circle
-            )
+            .glassEffect(hovered ? baseGlass.tint(settings.prismTheme.primaryColor.opacity(0.24)) : baseGlass, in: .circle)
             .overlay(
-                Circle()
-                    .strokeBorder(
-                        colorScheme == .dark
-                            ? Color.white.opacity(isHovered ? 0.55 : 0.28)
-                            : Color.white.opacity(isHovered ? 0.85 : 0.65),
-                        lineWidth: 0.75
-                    )
+                Circle().strokeBorder(
+                    Color.white.opacity(colorScheme == .dark ? (hovered ? 0.55 : 0.28) : (hovered ? 0.85 : 0.65)),
+                    lineWidth: 0.75
+                )
             )
-            .scaleEffect(isHovered ? 1.14 : 1.0)
-            .animation(.spring(response: 0.20, dampingFraction: 0.72), value: isHovered)
+            .scaleEffect(hovered ? 1.14 : 1.0)
+            .animation(.spring(response: 0.20, dampingFraction: 0.72), value: hovered)
         }
         .frame(width: 68, height: 68)
         .allowsHitTesting(false)

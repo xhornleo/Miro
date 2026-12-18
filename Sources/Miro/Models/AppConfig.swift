@@ -4,40 +4,47 @@ import Foundation
 import SwiftUI
 
 enum TargetLanguage: String, CaseIterable, Codable, Identifiable {
-    case auto = "auto"
-    case zhCN = "zh-Hans"
-    case zhTW = "zh-Hant"
-    case en = "en"
-    case ja = "ja"
-    case ko = "ko"
-    case fr = "fr"
-    case de = "de"
-    case es = "es"
-    case pt = "pt"
-    case ru = "ru"
-    case it = "it"
-    case ar = "ar"
+    case auto = "auto", zhCN = "zh-Hans", zhTW = "zh-Hant", en = "en"
+    case ja = "ja", ko = "ko", fr = "fr", de = "de", es = "es"
+    case pt = "pt", ru = "ru", it = "it", ar = "ar"
 
     var id: String { rawValue }
+
+    private struct Metadata {
+        let displayName: String
+        let shortLabel: String
+        let googleCode: String
+        let promptLanguageName: String
+    }
+
+    private static let metadata: [TargetLanguage: Metadata] = [
+        .zhCN: .init(displayName: "简体中文", shortLabel: "ZH", googleCode: "zh-CN", promptLanguageName: "Simplified Chinese (简体中文)"),
+        .zhTW: .init(displayName: "繁體中文", shortLabel: "TW", googleCode: "zh-TW", promptLanguageName: "Traditional Chinese (繁體中文)"),
+        .en: .init(displayName: "English", shortLabel: "EN", googleCode: "en", promptLanguageName: "natural idiomatic English"),
+        .ja: .init(displayName: "日本語", shortLabel: "JA", googleCode: "ja", promptLanguageName: "natural idiomatic Japanese (日本語)"),
+        .ko: .init(displayName: "한국어", shortLabel: "KO", googleCode: "ko", promptLanguageName: "natural idiomatic Korean (한국어)"),
+        .fr: .init(displayName: "Français", shortLabel: "FR", googleCode: "fr", promptLanguageName: "natural idiomatic French (Français)"),
+        .de: .init(displayName: "Deutsch", shortLabel: "DE", googleCode: "de", promptLanguageName: "natural idiomatic German (Deutsch)"),
+        .es: .init(displayName: "Español", shortLabel: "ES", googleCode: "es", promptLanguageName: "natural idiomatic Spanish (Español)"),
+        .pt: .init(displayName: "Português", shortLabel: "PT", googleCode: "pt", promptLanguageName: "natural idiomatic Portuguese (Português)"),
+        .ru: .init(displayName: "Русский", shortLabel: "RU", googleCode: "ru", promptLanguageName: "natural idiomatic Russian (Русский)"),
+        .it: .init(displayName: "Italiano", shortLabel: "IT", googleCode: "it", promptLanguageName: "natural idiomatic Italian (Italiano)"),
+        .ar: .init(displayName: "العربية", shortLabel: "AR", googleCode: "ar", promptLanguageName: "natural idiomatic Arabic (العربية)")
+    ]
+
+    private static let localePrefixes: [(String, TargetLanguage)] = [
+        ("zh-hant", .zhTW), ("zh-tw", .zhTW), ("zh-hk", .zhTW), ("zh-mo", .zhTW),
+        ("zh", .zhCN), ("en", .en), ("ja", .ja), ("ko", .ko), ("fr", .fr),
+        ("de", .de), ("es", .es), ("pt", .pt), ("ru", .ru), ("it", .it), ("ar", .ar)
+    ]
 
     /// 根据本地系统首选语言映射默认目标语言
     static func systemPreferred(from preferredLanguages: [String] = Locale.preferredLanguages) -> TargetLanguage {
         for raw in preferredLanguages {
             let lower = raw.lowercased()
-            if lower.hasPrefix("zh-hant") || lower.hasPrefix("zh-tw") || lower.hasPrefix("zh-hk") || lower.hasPrefix("zh-mo") {
-                return .zhTW
+            if let match = localePrefixes.first(where: { lower.hasPrefix($0.0) }) {
+                return match.1
             }
-            if lower.hasPrefix("zh") { return .zhCN }
-            if lower.hasPrefix("en") { return .en }
-            if lower.hasPrefix("ja") { return .ja }
-            if lower.hasPrefix("ko") { return .ko }
-            if lower.hasPrefix("fr") { return .fr }
-            if lower.hasPrefix("de") { return .de }
-            if lower.hasPrefix("es") { return .es }
-            if lower.hasPrefix("pt") { return .pt }
-            if lower.hasPrefix("ru") { return .ru }
-            if lower.hasPrefix("it") { return .it }
-            if lower.hasPrefix("ar") { return .ar }
         }
         return .en
     }
@@ -48,91 +55,29 @@ enum TargetLanguage: String, CaseIterable, Codable, Identifiable {
     }
 
     var displayName: String {
-        switch self {
-        case .auto: return L10n.text(.autoDetect, language: AppLanguage.resolvedSystemLanguage)
-        case .zhCN: return "简体中文"
-        case .zhTW: return "繁體中文"
-        case .en: return "English"
-        case .ja: return "日本語"
-        case .ko: return "한국어"
-        case .fr: return "Français"
-        case .de: return "Deutsch"
-        case .es: return "Español"
-        case .pt: return "Português"
-        case .ru: return "Русский"
-        case .it: return "Italiano"
-        case .ar: return "العربية"
-        }
+        Self.metadata[self]?.displayName ?? L10n.text(.autoDetect, language: AppLanguage.resolvedSystemLanguage)
     }
 
     @MainActor
     var localizedDisplayName: String {
-        if self == .auto {
-            return L10n.t(.autoDetect)
-        }
-        return displayName
+        self == .auto ? L10n.t(.autoDetect) : displayName
     }
 
     var shortLabel: String {
-        switch self {
-        case .auto: return "AUTO"
-        case .zhCN: return "ZH"
-        case .zhTW: return "TW"
-        case .en: return "EN"
-        case .ja: return "JA"
-        case .ko: return "KO"
-        case .fr: return "FR"
-        case .de: return "DE"
-        case .es: return "ES"
-        case .pt: return "PT"
-        case .ru: return "RU"
-        case .it: return "IT"
-        case .ar: return "AR"
-        }
+        Self.metadata[self]?.shortLabel ?? "AUTO"
     }
 
     var googleCode: String {
-        switch self {
-        case .auto: return Self.systemPreferred().googleCode
-        case .zhCN: return "zh-CN"
-        case .zhTW: return "zh-TW"
-        case .en: return "en"
-        case .ja: return "ja"
-        case .ko: return "ko"
-        case .fr: return "fr"
-        case .de: return "de"
-        case .es: return "es"
-        case .pt: return "pt"
-        case .ru: return "ru"
-        case .it: return "it"
-        case .ar: return "ar"
-        }
+        Self.metadata[self]?.googleCode ?? Self.systemPreferred().googleCode
     }
 
     var promptLanguageName: String {
-        switch self {
-        case .auto: return Self.systemPreferred().promptLanguageName
-        case .zhCN: return "Simplified Chinese (简体中文)"
-        case .zhTW: return "Traditional Chinese (繁體中文)"
-        case .en: return "natural idiomatic English"
-        case .ja: return "natural idiomatic Japanese (日本語)"
-        case .ko: return "natural idiomatic Korean (한국어)"
-        case .fr: return "natural idiomatic French (Français)"
-        case .de: return "natural idiomatic German (Deutsch)"
-        case .es: return "natural idiomatic Spanish (Español)"
-        case .pt: return "natural idiomatic Portuguese (Português)"
-        case .ru: return "natural idiomatic Russian (Русский)"
-        case .it: return "natural idiomatic Italian (Italiano)"
-        case .ar: return "natural idiomatic Arabic (العربية)"
-        }
+        Self.metadata[self]?.promptLanguageName ?? Self.systemPreferred().promptLanguageName
     }
 }
 
 enum FreeProviderPreference: String, CaseIterable, Codable, Identifiable {
-    case auto = "auto"
-    case google = "google"
-    case myMemory = "myMemory"
-
+    case auto = "auto", google = "google", myMemory = "myMemory"
     var id: String { rawValue }
 
     @MainActor
@@ -146,32 +91,21 @@ enum FreeProviderPreference: String, CaseIterable, Codable, Identifiable {
 }
 
 enum GlassAppearance: String, CaseIterable, Codable, Identifiable {
-    case regular = "regular"
-    case clear = "clear"
-
+    case regular = "regular", clear = "clear"
     var id: String { rawValue }
 
     @MainActor
     var localizedName: String {
-        switch self {
-        case .regular: return L10n.t(.glassRegular)
-        case .clear: return L10n.t(.glassClear)
-        }
+        self == .regular ? L10n.t(.glassRegular) : L10n.t(.glassClear)
     }
 
     var swiftUIGlass: Glass {
-        switch self {
-        case .regular: return .regular
-        case .clear: return .clear
-        }
+        self == .regular ? .regular : .clear
     }
 }
 
 enum AppColorMode: String, CaseIterable, Codable, Identifiable {
-    case system = "system"
-    case light = "light"
-    case dark = "dark"
-
+    case system = "system", light = "light", dark = "dark"
     var id: String { rawValue }
 
     @MainActor
@@ -193,87 +127,43 @@ enum AppColorMode: String, CaseIterable, Codable, Identifiable {
 }
 
 enum PrismAccentTheme: String, CaseIterable, Codable, Identifiable {
-    case glacier = "glacier"
-    case aurora = "aurora"
-    case amber = "amber"
-    case monochrome = "monochrome"
-
+    case glacier = "glacier", aurora = "aurora", amber = "amber", monochrome = "monochrome"
     var id: String { rawValue }
 
-    @MainActor
-    var localizedName: String {
-        switch self {
-        case .glacier: return L10n.t(.themeGlacier)
-        case .aurora: return L10n.t(.themeAurora)
-        case .amber: return L10n.t(.themeAmber)
-        case .monochrome: return L10n.t(.themeMonochrome)
-        }
-    }
-
-    var primaryColor: Color {
-        switch self {
-        case .glacier: return Color(red: 0.16, green: 0.62, blue: 0.96)
-        case .aurora: return Color(red: 0.54, green: 0.40, blue: 0.96)
-        case .amber: return Color(red: 0.92, green: 0.54, blue: 0.20)
-        case .monochrome: return Color.primary.opacity(0.62)
-        }
-    }
-
-    var secondaryColor: Color {
-        switch self {
-        case .glacier: return Color(red: 0.26, green: 0.84, blue: 0.86)
-        case .aurora: return Color(red: 0.92, green: 0.38, blue: 0.68)
-        case .amber: return Color(red: 0.94, green: 0.36, blue: 0.48)
-        case .monochrome: return Color.secondary.opacity(0.42)
-        }
-    }
-
-    var spectrumColors: [Color] {
+    private var spec: (nameKey: L10nKey, primary: Color, secondary: Color, spectrum: [Color]) {
         switch self {
         case .glacier:
-            return [
-                Color(red: 0.16, green: 0.66, blue: 0.98),
-                Color(red: 0.28, green: 0.88, blue: 0.88),
-                Color(red: 0.42, green: 0.52, blue: 0.98),
-                Color(red: 0.16, green: 0.66, blue: 0.98)
-            ]
+            let s = Color(red: 0.16, green: 0.66, blue: 0.98)
+            return (.themeGlacier, Color(red: 0.16, green: 0.62, blue: 0.96), Color(red: 0.26, green: 0.84, blue: 0.86),
+                    [s, Color(red: 0.28, green: 0.88, blue: 0.88), Color(red: 0.42, green: 0.52, blue: 0.98), s])
         case .aurora:
-            return [
-                Color(red: 0.52, green: 0.42, blue: 0.98),
-                Color(red: 0.92, green: 0.38, blue: 0.72),
-                Color(red: 0.22, green: 0.78, blue: 0.96),
-                Color(red: 0.52, green: 0.42, blue: 0.98)
-            ]
+            let s = Color(red: 0.52, green: 0.42, blue: 0.98)
+            return (.themeAurora, Color(red: 0.54, green: 0.40, blue: 0.96), Color(red: 0.92, green: 0.38, blue: 0.68),
+                    [s, Color(red: 0.92, green: 0.38, blue: 0.72), Color(red: 0.22, green: 0.78, blue: 0.96), s])
         case .amber:
-            return [
-                Color(red: 0.96, green: 0.58, blue: 0.20),
-                Color(red: 0.94, green: 0.36, blue: 0.48),
-                Color(red: 0.92, green: 0.78, blue: 0.32),
-                Color(red: 0.96, green: 0.58, blue: 0.20)
-            ]
+            let s = Color(red: 0.96, green: 0.58, blue: 0.20)
+            return (.themeAmber, Color(red: 0.92, green: 0.54, blue: 0.20), Color(red: 0.94, green: 0.36, blue: 0.48),
+                    [s, Color(red: 0.94, green: 0.36, blue: 0.48), Color(red: 0.92, green: 0.78, blue: 0.32), s])
         case .monochrome:
-            return [
-                Color.primary.opacity(0.45),
-                Color.secondary.opacity(0.25),
-                Color.primary.opacity(0.55),
-                Color.primary.opacity(0.45)
-            ]
+            let s = Color.primary.opacity(0.45)
+            return (.themeMonochrome, Color.primary.opacity(0.62), Color.secondary.opacity(0.42),
+                    [s, Color.secondary.opacity(0.25), Color.primary.opacity(0.55), s])
         }
     }
+
+    @MainActor var localizedName: String { L10n.t(spec.nameKey) }
+    var primaryColor: Color { spec.primary }
+    var secondaryColor: Color { spec.secondary }
+    var spectrumColors: [Color] { spec.spectrum }
 }
 
 enum PanelPositionMode: String, CaseIterable, Codable, Identifiable {
-    case nearCursor = "nearCursor"
-    case screenCenter = "screenCenter"
-
+    case nearCursor = "nearCursor", screenCenter = "screenCenter"
     var id: String { rawValue }
 
     @MainActor
     var localizedName: String {
-        switch self {
-        case .nearCursor: return L10n.t(.posNearCursor)
-        case .screenCenter: return L10n.t(.posScreenCenter)
-        }
+        self == .nearCursor ? L10n.t(.posNearCursor) : L10n.t(.posScreenCenter)
     }
 }
 
@@ -281,15 +171,8 @@ struct HotKeyShortcut: Codable, Equatable, Hashable {
     var keyCode: UInt32
     var carbonModifiers: UInt32
 
-    static let defaultTogglePanel = HotKeyShortcut(
-        keyCode: UInt32(kVK_Space),
-        carbonModifiers: UInt32(optionKey)
-    )
-
-    static let defaultSelectionTranslate = HotKeyShortcut(
-        keyCode: UInt32(kVK_ANSI_D),
-        carbonModifiers: UInt32(optionKey)
-    )
+    static let defaultTogglePanel = HotKeyShortcut(keyCode: UInt32(kVK_Space), carbonModifiers: UInt32(optionKey))
+    static let defaultSelectionTranslate = HotKeyShortcut(keyCode: UInt32(kVK_ANSI_D), carbonModifiers: UInt32(optionKey))
 
     var keycaps: [String] {
         var result: [String] = []
@@ -301,9 +184,7 @@ struct HotKeyShortcut: Codable, Equatable, Hashable {
         return result
     }
 
-    var compactLabel: String {
-        keycaps.joined(separator: " ")
-    }
+    var compactLabel: String { keycaps.joined(separator: " ") }
 
     static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
         var mods: UInt32 = 0
@@ -314,73 +195,24 @@ struct HotKeyShortcut: Codable, Equatable, Hashable {
         return mods
     }
 
+    private static let keyNames: [Int: String] = [
+        kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_Escape: "Esc",
+        kVK_ANSI_A: "A", kVK_ANSI_B: "B", kVK_ANSI_C: "C", kVK_ANSI_D: "D", kVK_ANSI_E: "E",
+        kVK_ANSI_F: "F", kVK_ANSI_G: "G", kVK_ANSI_H: "H", kVK_ANSI_I: "I", kVK_ANSI_J: "J",
+        kVK_ANSI_K: "K", kVK_ANSI_L: "L", kVK_ANSI_M: "M", kVK_ANSI_N: "N", kVK_ANSI_O: "O",
+        kVK_ANSI_P: "P", kVK_ANSI_Q: "Q", kVK_ANSI_R: "R", kVK_ANSI_S: "S", kVK_ANSI_T: "T",
+        kVK_ANSI_U: "U", kVK_ANSI_V: "V", kVK_ANSI_W: "W", kVK_ANSI_X: "X", kVK_ANSI_Y: "Y", kVK_ANSI_Z: "Z",
+        kVK_ANSI_0: "0", kVK_ANSI_1: "1", kVK_ANSI_2: "2", kVK_ANSI_3: "3", kVK_ANSI_4: "4",
+        kVK_ANSI_5: "5", kVK_ANSI_6: "6", kVK_ANSI_7: "7", kVK_ANSI_8: "8", kVK_ANSI_9: "9",
+        kVK_ANSI_Minus: "-", kVK_ANSI_Equal: "=", kVK_ANSI_LeftBracket: "[", kVK_ANSI_RightBracket: "]",
+        kVK_ANSI_Semicolon: ";", kVK_ANSI_Quote: "'", kVK_ANSI_Comma: ",", kVK_ANSI_Period: ".",
+        kVK_ANSI_Slash: "/", kVK_ANSI_Grave: "`",
+        kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6",
+        kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12"
+    ]
+
     static func keyName(for keyCode: UInt32) -> String {
-        switch Int(keyCode) {
-        case kVK_Space: return "Space"
-        case kVK_Return: return "↩"
-        case kVK_Tab: return "⇥"
-        case kVK_Delete: return "⌫"
-        case kVK_Escape: return "Esc"
-        case kVK_ANSI_A: return "A"
-        case kVK_ANSI_B: return "B"
-        case kVK_ANSI_C: return "C"
-        case kVK_ANSI_D: return "D"
-        case kVK_ANSI_E: return "E"
-        case kVK_ANSI_F: return "F"
-        case kVK_ANSI_G: return "G"
-        case kVK_ANSI_H: return "H"
-        case kVK_ANSI_I: return "I"
-        case kVK_ANSI_J: return "J"
-        case kVK_ANSI_K: return "K"
-        case kVK_ANSI_L: return "L"
-        case kVK_ANSI_M: return "M"
-        case kVK_ANSI_N: return "N"
-        case kVK_ANSI_O: return "O"
-        case kVK_ANSI_P: return "P"
-        case kVK_ANSI_Q: return "Q"
-        case kVK_ANSI_R: return "R"
-        case kVK_ANSI_S: return "S"
-        case kVK_ANSI_T: return "T"
-        case kVK_ANSI_U: return "U"
-        case kVK_ANSI_V: return "V"
-        case kVK_ANSI_W: return "W"
-        case kVK_ANSI_X: return "X"
-        case kVK_ANSI_Y: return "Y"
-        case kVK_ANSI_Z: return "Z"
-        case kVK_ANSI_0: return "0"
-        case kVK_ANSI_1: return "1"
-        case kVK_ANSI_2: return "2"
-        case kVK_ANSI_3: return "3"
-        case kVK_ANSI_4: return "4"
-        case kVK_ANSI_5: return "5"
-        case kVK_ANSI_6: return "6"
-        case kVK_ANSI_7: return "7"
-        case kVK_ANSI_8: return "8"
-        case kVK_ANSI_9: return "9"
-        case kVK_ANSI_Minus: return "-"
-        case kVK_ANSI_Equal: return "="
-        case kVK_ANSI_LeftBracket: return "["
-        case kVK_ANSI_RightBracket: return "]"
-        case kVK_ANSI_Semicolon: return ";"
-        case kVK_ANSI_Quote: return "'"
-        case kVK_ANSI_Comma: return ","
-        case kVK_ANSI_Period: return "."
-        case kVK_ANSI_Slash: return "/"
-        case kVK_ANSI_Grave: return "`"
-        case kVK_F1: return "F1"
-        case kVK_F2: return "F2"
-        case kVK_F3: return "F3"
-        case kVK_F4: return "F4"
-        case kVK_F5: return "F5"
-        case kVK_F6: return "F6"
-        case kVK_F7: return "F7"
-        case kVK_F8: return "F8"
-        case kVK_F9: return "F9"
-        case kVK_F10: return "F10"
-        case kVK_F11: return "F11"
-        case kVK_F12: return "F12"
-        default: return "Key\(keyCode)"
-        }
+        keyNames[Int(keyCode)] ?? "Key\(keyCode)"
     }
 }
 
@@ -425,6 +257,12 @@ struct CustomModelConfig: Identifiable, Codable, Equatable, Hashable {
     ]
 }
 
+private extension KeyedDecodingContainer {
+    func decode<T: Decodable>(_ key: Key, default fallback: T) -> T {
+        (try? decodeIfPresent(T.self, forKey: key)) ?? fallback
+    }
+}
+
 private struct PersistedSettings: Codable {
     var selectedEngine: SelectedEngine = .free
     var freeProvider: FreeProviderPreference = .auto
@@ -442,39 +280,29 @@ private struct PersistedSettings: Codable {
     var togglePanelShortcut: HotKeyShortcut = .defaultTogglePanel
     var selectionTranslateShortcut: HotKeyShortcut = .defaultSelectionTranslate
     var customModels: [CustomModelConfig] = []
+}
 
-    enum CodingKeys: String, CodingKey {
-        case selectedEngine, freeProvider, sourceLanguage, targetLanguage, hasUserCustomizedTargetLanguage
-        case appLanguage, glassAppearance, colorMode, prismTheme, panelPositionMode
-        case selectionOrbEnabled, selectionOrbHoverTrigger, hasLaunchedBefore
-        case togglePanelShortcut, selectionTranslateShortcut, customModels
-    }
-
-    init() {}
-
+private extension PersistedSettings {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        selectedEngine = (try? c.decode(SelectedEngine.self, forKey: .selectedEngine)) ?? .free
-        freeProvider = (try? c.decode(FreeProviderPreference.self, forKey: .freeProvider)) ?? .auto
-        sourceLanguage = (try? c.decode(TargetLanguage.self, forKey: .sourceLanguage)) ?? .auto
-        hasUserCustomizedTargetLanguage = (try? c.decode(Bool.self, forKey: .hasUserCustomizedTargetLanguage)) ?? false
-        let decodedTarget = (try? c.decode(TargetLanguage.self, forKey: .targetLanguage)) ?? .auto
-        if hasUserCustomizedTargetLanguage && decodedTarget != .auto {
-            targetLanguage = decodedTarget
-        } else {
-            targetLanguage = TargetLanguage.systemPreferred()
-        }
-        appLanguage = (try? c.decode(AppLanguage.self, forKey: .appLanguage)) ?? .system
-        glassAppearance = (try? c.decode(GlassAppearance.self, forKey: .glassAppearance)) ?? .regular
-        colorMode = (try? c.decode(AppColorMode.self, forKey: .colorMode)) ?? .system
-        prismTheme = (try? c.decode(PrismAccentTheme.self, forKey: .prismTheme)) ?? .glacier
-        panelPositionMode = (try? c.decode(PanelPositionMode.self, forKey: .panelPositionMode)) ?? .nearCursor
-        selectionOrbEnabled = (try? c.decode(Bool.self, forKey: .selectionOrbEnabled)) ?? true
-        selectionOrbHoverTrigger = (try? c.decode(Bool.self, forKey: .selectionOrbHoverTrigger)) ?? true
-        hasLaunchedBefore = (try? c.decode(Bool.self, forKey: .hasLaunchedBefore)) ?? false
-        togglePanelShortcut = (try? c.decode(HotKeyShortcut.self, forKey: .togglePanelShortcut)) ?? .defaultTogglePanel
-        selectionTranslateShortcut = (try? c.decode(HotKeyShortcut.self, forKey: .selectionTranslateShortcut)) ?? .defaultSelectionTranslate
-        customModels = (try? c.decode([CustomModelConfig].self, forKey: .customModels)) ?? []
+        selectedEngine = c.decode(.selectedEngine, default: .free)
+        freeProvider = c.decode(.freeProvider, default: .auto)
+        sourceLanguage = c.decode(.sourceLanguage, default: .auto)
+        hasUserCustomizedTargetLanguage = c.decode(.hasUserCustomizedTargetLanguage, default: false)
+        let decodedTarget = c.decode(.targetLanguage, default: TargetLanguage.auto)
+        targetLanguage = (hasUserCustomizedTargetLanguage && decodedTarget != .auto)
+            ? decodedTarget : TargetLanguage.systemPreferred()
+        appLanguage = c.decode(.appLanguage, default: .system)
+        glassAppearance = c.decode(.glassAppearance, default: .regular)
+        colorMode = c.decode(.colorMode, default: .system)
+        prismTheme = c.decode(.prismTheme, default: .glacier)
+        panelPositionMode = c.decode(.panelPositionMode, default: .nearCursor)
+        selectionOrbEnabled = c.decode(.selectionOrbEnabled, default: true)
+        selectionOrbHoverTrigger = c.decode(.selectionOrbHoverTrigger, default: true)
+        hasLaunchedBefore = c.decode(.hasLaunchedBefore, default: false)
+        togglePanelShortcut = c.decode(.togglePanelShortcut, default: .defaultTogglePanel)
+        selectionTranslateShortcut = c.decode(.selectionTranslateShortcut, default: .defaultSelectionTranslate)
+        customModels = c.decode(.customModels, default: [])
     }
 }
 
@@ -491,7 +319,7 @@ final class AppSettings: ObservableObject {
     @Published var glassAppearance: GlassAppearance = .regular { didSet { save() } }
     @Published var colorMode: AppColorMode = .system {
         didSet {
-            NSApp.appearance = colorMode.nsAppearance
+            NSApp?.appearance = colorMode.nsAppearance
             save()
         }
     }
@@ -514,17 +342,16 @@ final class AppSettings: ObservableObject {
 
     private var isLoading = false
 
-    private var configURL: URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return support.appendingPathComponent("Miro", isDirectory: true).appendingPathComponent("config.json")
+    private static var appSupportRoot: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
     }
 
-    private var legacyConfigURLs: [URL] {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return [
-            support.appendingPathComponent("Lucid", isDirectory: true).appendingPathComponent("config.json"),
-            support.appendingPathComponent("GlassDict", isDirectory: true).appendingPathComponent("config.json")
-        ]
+    private var configURL: URL {
+        Self.appSupportRoot.appendingPathComponent("Miro/config.json")
+    }
+
+    private var candidateConfigURLs: [URL] {
+        ["Miro", "Lucid", "GlassDict"].map { Self.appSupportRoot.appendingPathComponent("\($0)/config.json") }
     }
 
     private init() {
@@ -532,12 +359,7 @@ final class AppSettings: ObservableObject {
     }
 
     var activeEngineDisplayName: String {
-        switch selectedEngine {
-        case .free:
-            return L10n.t(.freeTranslate)
-        case .custom(let id):
-            return customModels.first(where: { $0.id == id })?.name ?? L10n.t(.freeTranslate)
-        }
+        activeCustomModel?.name ?? L10n.t(.freeTranslate)
     }
 
     /// 用户手动切换目标语言时调用：记忆住用户选择，后续启动不再自动读取系统语言
@@ -560,9 +382,7 @@ final class AppSettings: ObservableObject {
 
     func addModel(_ model: CustomModelConfig, selectImmediately: Bool = false) {
         customModels.append(model)
-        if selectImmediately {
-            selectedEngine = .custom(model.id)
-        }
+        if selectImmediately { selectedEngine = .custom(model.id) }
     }
 
     func updateModel(_ model: CustomModelConfig) {
@@ -584,18 +404,7 @@ final class AppSettings: ObservableObject {
         isLoading = true
         defer { isLoading = false }
 
-        let data: Data? = {
-            if let current = try? Data(contentsOf: configURL) {
-                return current
-            }
-            for legacy in legacyConfigURLs {
-                if let migrated = try? Data(contentsOf: legacy) {
-                    return migrated
-                }
-            }
-            return nil
-        }()
-        guard let data,
+        guard let data = candidateConfigURLs.lazy.compactMap({ try? Data(contentsOf: $0) }).first,
               let decoded = try? JSONDecoder().decode(PersistedSettings.self, from: data) else {
             return
         }
@@ -604,9 +413,7 @@ final class AppSettings: ObservableObject {
         freeProvider = decoded.freeProvider
         sourceLanguage = decoded.sourceLanguage
         hasUserCustomizedTargetLanguage = decoded.hasUserCustomizedTargetLanguage
-        targetLanguage = decoded.hasUserCustomizedTargetLanguage
-            ? decoded.targetLanguage
-            : TargetLanguage.systemPreferred()
+        targetLanguage = decoded.hasUserCustomizedTargetLanguage ? decoded.targetLanguage : TargetLanguage.systemPreferred()
         appLanguage = decoded.appLanguage
         glassAppearance = decoded.glassAppearance
         colorMode = decoded.colorMode
@@ -617,10 +424,12 @@ final class AppSettings: ObservableObject {
         hasLaunchedBefore = decoded.hasLaunchedBefore
         togglePanelShortcut = decoded.togglePanelShortcut
         selectionTranslateShortcut = decoded.selectionTranslateShortcut
+
+        let legacyTrimmed = CustomModelConfig.legacyDefaultPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         customModels = decoded.customModels.map { model in
             var upgraded = model
             let normalized = model.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-            if normalized == CustomModelConfig.legacyDefaultPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            if normalized == legacyTrimmed
                 || normalized.contains("第二行可附 1 到 2 个常见词性简释")
                 || normalized.contains("从第 2 行起，最多输出 2 行简明词典释义") {
                 upgraded.systemPrompt = CustomModelConfig.defaultPrompt
@@ -628,38 +437,28 @@ final class AppSettings: ObservableObject {
             return upgraded
         }
 
-        if case .custom(let id) = selectedEngine,
-           !customModels.contains(where: { $0.id == id }) {
+        if case .custom(let id) = selectedEngine, !customModels.contains(where: { $0.id == id }) {
             selectedEngine = .free
         }
     }
 
     private func save() {
         guard !isLoading else { return }
-
-        var payload = PersistedSettings()
-        payload.selectedEngine = selectedEngine
-        payload.freeProvider = freeProvider
-        payload.sourceLanguage = sourceLanguage
-        payload.targetLanguage = targetLanguage
-        payload.hasUserCustomizedTargetLanguage = hasUserCustomizedTargetLanguage
-        payload.appLanguage = appLanguage
-        payload.glassAppearance = glassAppearance
-        payload.colorMode = colorMode
-        payload.prismTheme = prismTheme
-        payload.panelPositionMode = panelPositionMode
-        payload.selectionOrbEnabled = selectionOrbEnabled
-        payload.selectionOrbHoverTrigger = selectionOrbHoverTrigger
-        payload.hasLaunchedBefore = hasLaunchedBefore
-        payload.togglePanelShortcut = togglePanelShortcut
-        payload.selectionTranslateShortcut = selectionTranslateShortcut
-        payload.customModels = customModels
-
         do {
             let dir = configURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let payload = PersistedSettings(
+                selectedEngine: selectedEngine, freeProvider: freeProvider,
+                sourceLanguage: sourceLanguage, targetLanguage: targetLanguage,
+                hasUserCustomizedTargetLanguage: hasUserCustomizedTargetLanguage,
+                appLanguage: appLanguage, glassAppearance: glassAppearance, colorMode: colorMode,
+                prismTheme: prismTheme, panelPositionMode: panelPositionMode,
+                selectionOrbEnabled: selectionOrbEnabled, selectionOrbHoverTrigger: selectionOrbHoverTrigger,
+                hasLaunchedBefore: hasLaunchedBefore, togglePanelShortcut: togglePanelShortcut,
+                selectionTranslateShortcut: selectionTranslateShortcut, customModels: customModels
+            )
             let data = try encoder.encode(payload)
             try data.write(to: configURL, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: configURL.path)

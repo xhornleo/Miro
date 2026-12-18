@@ -13,6 +13,9 @@ let package = Package(
         .executableTarget(
             name: "Miro",
             path: "Sources/Miro",
+            resources: [
+                .process("Resources")
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v5)
             ],
