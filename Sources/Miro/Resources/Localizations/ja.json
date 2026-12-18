@@ -14,6 +14,8 @@
   "axGrantedTitle": "アクセシビリティ権限が有効です",
   "axMissingTitle": "選択オーブとショートカット翻訳にアクセシビリティ権限が必要です",
   "axPrivacyNote": "選択テキストの取得のみに使用し、記録や送信は一切行いません",
+  "axReenableAfterUpdateDesc": "更新により権限がリセットされたため選択オーブを自動でオフにしました。システム設定で Miro を一度オフにして再オンにした後、上のスイッチを有効にしてください。",
+  "axReenableAfterUpdateTitle": "アップデート後のアクセシビリティ再許可が必要です",
   "cancel": "キャンセル",
   "clear": "クリア",
   "colorModeDesc": "システム設定に従うか、ライト・ダークを固定します",

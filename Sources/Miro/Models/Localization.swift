@@ -81,7 +81,7 @@ enum L10nKey: String, CaseIterable {
     case shortcutToggleTitle, shortcutToggleDesc, shortcutSelectionTitle, shortcutSelectionDesc
     case pressShortcut, orbEnableTitle, orbEnableDesc, orbHoverTitle, orbHoverDesc
     case launchAtLoginTitle, launchAtLoginDesc
-    case axGrantedTitle, axMissingTitle, axPrivacyNote, refreshAction, grantAction
+    case axGrantedTitle, axMissingTitle, axPrivacyNote, axReenableAfterUpdateTitle, axReenableAfterUpdateDesc, refreshAction, grantAction
 
     // 外观页
     case appearanceTitle, appearanceSubtitle, appLanguageTitle, appLanguageDesc

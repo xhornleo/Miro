@@ -276,11 +276,13 @@ private struct PersistedSettings: Codable {
     var colorMode: AppColorMode = .system
     var prismTheme: PrismAccentTheme = .glacier
     var panelPositionMode: PanelPositionMode = .nearCursor
-    var selectionOrbEnabled: Bool = true
+    var selectionOrbEnabled: Bool = false
     var selectionOrbHoverTrigger: Bool = true
     var hasLaunchedBefore: Bool = false
     var autoCheckUpdates: Bool = true
     var skippedUpdateVersion: String? = nil
+    var pendingPostUpdatePermissionCheck: Bool = false
+    var needsAccessibilityReenableNotice: Bool = false
     var togglePanelShortcut: HotKeyShortcut = .defaultTogglePanel
     var selectionTranslateShortcut: HotKeyShortcut = .defaultSelectionTranslate
     var customModels: [CustomModelConfig] = []
@@ -301,11 +303,13 @@ private extension PersistedSettings {
         colorMode = c.decode(.colorMode, default: .system)
         prismTheme = c.decode(.prismTheme, default: .glacier)
         panelPositionMode = c.decode(.panelPositionMode, default: .nearCursor)
-        selectionOrbEnabled = c.decode(.selectionOrbEnabled, default: true)
+        selectionOrbEnabled = c.decode(.selectionOrbEnabled, default: false)
         selectionOrbHoverTrigger = c.decode(.selectionOrbHoverTrigger, default: true)
         hasLaunchedBefore = c.decode(.hasLaunchedBefore, default: false)
         autoCheckUpdates = c.decode(.autoCheckUpdates, default: true)
         skippedUpdateVersion = try? c.decodeIfPresent(String.self, forKey: .skippedUpdateVersion)
+        pendingPostUpdatePermissionCheck = c.decode(.pendingPostUpdatePermissionCheck, default: false)
+        needsAccessibilityReenableNotice = c.decode(.needsAccessibilityReenableNotice, default: false)
         togglePanelShortcut = c.decode(.togglePanelShortcut, default: .defaultTogglePanel)
         selectionTranslateShortcut = c.decode(.selectionTranslateShortcut, default: .defaultSelectionTranslate)
         customModels = c.decode(.customModels, default: [])
@@ -331,11 +335,13 @@ final class AppSettings: ObservableObject {
     }
     @Published var prismTheme: PrismAccentTheme = .glacier { didSet { save() } }
     @Published var panelPositionMode: PanelPositionMode = .nearCursor { didSet { save() } }
-    @Published var selectionOrbEnabled: Bool = true { didSet { save() } }
+    @Published var selectionOrbEnabled: Bool = false { didSet { save() } }
     @Published var selectionOrbHoverTrigger: Bool = true { didSet { save() } }
     @Published var hasLaunchedBefore: Bool = false { didSet { save() } }
     @Published var autoCheckUpdates: Bool = true { didSet { save() } }
     @Published var skippedUpdateVersion: String? = nil { didSet { save() } }
+    @Published var pendingPostUpdatePermissionCheck: Bool = false { didSet { save() } }
+    @Published var needsAccessibilityReenableNotice: Bool = false { didSet { save() } }
     @Published var togglePanelShortcut: HotKeyShortcut = .defaultTogglePanel { didSet { save() } }
     @Published var selectionTranslateShortcut: HotKeyShortcut = .defaultSelectionTranslate { didSet { save() } }
     @Published var customModels: [CustomModelConfig] = [] {
@@ -444,6 +450,8 @@ final class AppSettings: ObservableObject {
         hasLaunchedBefore = decoded.hasLaunchedBefore
         autoCheckUpdates = decoded.autoCheckUpdates
         skippedUpdateVersion = decoded.skippedUpdateVersion
+        pendingPostUpdatePermissionCheck = decoded.pendingPostUpdatePermissionCheck
+        needsAccessibilityReenableNotice = decoded.needsAccessibilityReenableNotice
         togglePanelShortcut = decoded.togglePanelShortcut
         selectionTranslateShortcut = decoded.selectionTranslateShortcut
 
@@ -479,7 +487,10 @@ final class AppSettings: ObservableObject {
                 prismTheme: prismTheme, panelPositionMode: panelPositionMode,
                 selectionOrbEnabled: selectionOrbEnabled, selectionOrbHoverTrigger: selectionOrbHoverTrigger,
                 hasLaunchedBefore: hasLaunchedBefore, autoCheckUpdates: autoCheckUpdates,
-                skippedUpdateVersion: skippedUpdateVersion, togglePanelShortcut: togglePanelShortcut,
+                skippedUpdateVersion: skippedUpdateVersion,
+                pendingPostUpdatePermissionCheck: pendingPostUpdatePermissionCheck,
+                needsAccessibilityReenableNotice: needsAccessibilityReenableNotice,
+                togglePanelShortcut: togglePanelShortcut,
                 selectionTranslateShortcut: selectionTranslateShortcut, customModels: customModels
             )
             let data = try encoder.encode(payload)

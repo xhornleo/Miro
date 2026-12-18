@@ -14,6 +14,8 @@
   "axGrantedTitle": "손쉬운 사용 권한이 허용되었습니다",
   "axMissingTitle": "선택 오브 및 단축키 번역을 위해 손쉬운 사용 권한이 필요합니다",
   "axPrivacyNote": "필요할 때 선택한 텍스트를 읽는 용도로만 사용되며 기록하지 않습니다",
+  "axReenableAfterUpdateDesc": "업데이트로 권한이 초기화되어 선택 오브가 자동으로 꺼졌습니다. 시스템 설정에서 Miro를 껐다가 다시 켠 뒤 위 스위치를 활성화해 주세요.",
+  "axReenableAfterUpdateTitle": "업데이트 후 손쉬운 사용 권한을 다시 켜 주세요",
   "cancel": "취소",
   "clear": "지우기",
   "colorModeDesc": "시스템 설정을 따르거나 라이트·다크 글래스 대비를 고정합니다",

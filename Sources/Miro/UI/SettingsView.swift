@@ -9,13 +9,23 @@ struct SettingsView: View {
     var onOpenUpdateWindow: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var selectedTab: SettingsTab = .engines
+    @State private var selectedTab: SettingsTab
     @State private var accessibilityGranted = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
     @State private var hotKeyConflictMessage: String?
     @State private var managerConflictWarning: String? = HotKeyManager.active?.conflictWarning
     @State private var editingModel: CustomModelConfig?
     @State private var isCreatingNewModel = false
     @Namespace private var navNS
+
+    init(
+        settings: AppSettings,
+        initialTab: SettingsTab = .engines,
+        onOpenUpdateWindow: @escaping () -> Void = {}
+    ) {
+        self.settings = settings
+        self._selectedTab = State(initialValue: initialTab)
+        self.onOpenUpdateWindow = onOpenUpdateWindow
+    }
 
     enum SettingsTab: String, CaseIterable, Identifiable {
         case engines, gestures, prism
@@ -107,7 +117,14 @@ struct SettingsView: View {
         }
         .frame(width: 700, height: 550)
         .onAppear(perform: refreshLiveState)
-        .onReceive(NotificationCenter.default.publisher(for: SettingsWindowController.settingsDidOpenNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: SettingsWindowController.settingsDidOpenNotification)) { notification in
+            if let raw = notification.userInfo?["tab"] as? String,
+               let targetTab = SettingsTab(rawValue: raw) {
+                selectedTab = targetTab
+            }
+            refreshLiveState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshLiveState()
         }
         .onReceive(
@@ -119,7 +136,15 @@ struct SettingsView: View {
     }
 
     private func refreshLiveState() {
-        accessibilityGranted = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
+        let hasAX = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
+        accessibilityGranted = hasAX
+        if hasAX {
+            if settings.needsAccessibilityReenableNotice {
+                settings.needsAccessibilityReenableNotice = false
+            }
+        } else if settings.selectionOrbEnabled {
+            settings.selectionOrbEnabled = false
+        }
         launchManager.refresh()
         managerConflictWarning = HotKeyManager.active?.conflictWarning
     }
@@ -392,8 +417,55 @@ struct SettingsView: View {
                 }
             }
 
+            if !accessibilityGranted && settings.needsAccessibilityReenableNotice {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.orange)
+                        .padding(.top, 1)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L10n.t(.axReenableAfterUpdateTitle))
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text(L10n.t(.axReenableAfterUpdateDesc))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Button(L10n.t(.grantAction)) {
+                        _ = SelectionCaptureManager.hasAccessibilityPermission(prompt: true)
+                        SelectionCaptureManager.openAccessibilitySettings()
+                    }
+                    .buttonStyle(LucidButtonStyle(variant: .accent(theme), compact: true))
+                }
+                .padding(14)
+                .background(GlassSurfaceBox(highlighted: true, accent: .orange))
+            }
+
             GlassCard(spacing: 12) {
-                SettingsToggleRow(title: L10n.t(.orbEnableTitle), subtitle: L10n.t(.orbEnableDesc), isOn: $settings.selectionOrbEnabled)
+                SettingsToggleRow(
+                    title: L10n.t(.orbEnableTitle),
+                    subtitle: L10n.t(.orbEnableDesc),
+                    isOn: Binding(
+                        get: { settings.selectionOrbEnabled },
+                        set: { newValue in
+                            if newValue {
+                                let hasAX = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
+                                accessibilityGranted = hasAX
+                                if hasAX {
+                                    settings.needsAccessibilityReenableNotice = false
+                                    settings.selectionOrbEnabled = true
+                                } else {
+                                    settings.selectionOrbEnabled = false
+                                    _ = SelectionCaptureManager.hasAccessibilityPermission(prompt: true)
+                                    SelectionCaptureManager.openAccessibilitySettings()
+                                }
+                            } else {
+                                settings.selectionOrbEnabled = false
+                            }
+                        }
+                    )
+                )
                 if settings.selectionOrbEnabled {
                     Divider().opacity(0.22)
                     SettingsToggleRow(title: L10n.t(.orbHoverTitle), subtitle: L10n.t(.orbHoverDesc), isOn: $settings.selectionOrbHoverTrigger)
@@ -420,7 +492,7 @@ struct SettingsView: View {
                 }
                 Spacer()
                 Button(L10n.t(.refreshAction)) {
-                    accessibilityGranted = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
+                    refreshLiveState()
                 }
                 .buttonStyle(LucidButtonStyle(variant: .subtle, compact: true))
                 if !accessibilityGranted {
@@ -801,12 +873,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window?.isVisible ?? false
     }
 
-    func show() {
+    func show(tab: SettingsView.SettingsTab? = nil) {
         if let window {
             if let glass = window.contentView as? NSGlassEffectView {
                 Self.applyGlassAppearance(to: glass, style: AppSettings.shared.glassAppearance, colorMode: AppSettings.shared.colorMode)
             }
-            bringToFront(window)
+            bringToFront(window, tab: tab)
             return
         }
 
@@ -828,6 +900,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         let host = NSHostingView(rootView: SettingsView(
             settings: .shared,
+            initialTab: tab ?? .engines,
             onOpenUpdateWindow: { [weak self] in self?.onOpenUpdateWindow?() }
         ))
         host.frame = glass.bounds
@@ -873,7 +946,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             .store(in: &cancellables)
 
         self.window = window
-        bringToFront(window)
+        bringToFront(window, tab: tab)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -881,13 +954,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         onWindowWillClose?()
     }
 
-    private func bringToFront(_ window: NSWindow) {
+    private func bringToFront(_ window: NSWindow, tab: SettingsView.SettingsTab? = nil) {
         NSApp.activate(ignoringOtherApps: true)
         if window.isMiniaturized {
             window.deminiaturize(nil)
         }
         window.makeKeyAndOrderFront(nil)
-        NotificationCenter.default.post(name: Self.settingsDidOpenNotification, object: nil)
+        let userInfo: [AnyHashable: Any]? = tab.map { ["tab": $0.rawValue] }
+        NotificationCenter.default.post(name: Self.settingsDidOpenNotification, object: nil, userInfo: userInfo)
     }
 
     private static func applyGlassAppearance(to glass: NSGlassEffectView, style: GlassAppearance, colorMode: AppColorMode) {

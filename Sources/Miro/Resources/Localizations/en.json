@@ -14,6 +14,8 @@
   "axGrantedTitle": "Accessibility permission granted",
   "axMissingTitle": "Grant Accessibility for selection orb & shortcut capture",
   "axPrivacyNote": "Used only to read selected text on demand. Nothing is logged or uploaded.",
+  "axReenableAfterUpdateDesc": "macOS reset Accessibility permission after updating, so the Selection Orb was turned off. Toggle Miro off and on in System Settings, then turn the switch back on.",
+  "axReenableAfterUpdateTitle": "Re-enable Accessibility After Update",
   "cancel": "Cancel",
   "clear": "Clear",
   "colorModeDesc": "Follows system or pins Light / Dark glass contrast",

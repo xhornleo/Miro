@@ -14,6 +14,8 @@
   "axGrantedTitle": "Bedienungshilfen sind aktiviert",
   "axMissingTitle": "Bedienungshilfen für Auswahl-Orb und Kurzbefehl erlauben",
   "axPrivacyNote": "Wird nur zum Lesen markierten Textes genutzt. Keine Speicherung.",
+  "axReenableAfterUpdateDesc": "macOS hat die Berechtigung nach dem Update zurückgesetzt, daher wurde der Auswahl-Orb deaktiviert. Miro in den Systemeinstellungen aus- und wieder einschalten, dann den Schalter oben aktivieren.",
+  "axReenableAfterUpdateTitle": "Bedienungshilfen nach dem Update erneut aktivieren",
   "cancel": "Abbrechen",
   "clear": "Leeren",
   "colorModeDesc": "Folgt dem System oder fixiert Hell / Dunkel",

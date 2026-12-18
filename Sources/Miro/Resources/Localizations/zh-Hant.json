@@ -14,6 +14,8 @@
   "axGrantedTitle": "已開啟輔助使用權限",
   "axMissingTitle": "開啟輔助使用以啟用選詞光珠與快捷擷取",
   "axPrivacyNote": "僅於需要時讀取選取文字，不會記錄或上傳任何隱私",
+  "axReenableAfterUpdateDesc": "系統在應用更新後重設了授權，已自動關閉劃詞浮標。請在系統設定中先取消再重新勾選 Miro，隨後重新開啟上方開關。",
+  "axReenableAfterUpdateTitle": "更新後需重新開啟輔助使用權限",
   "cancel": "取消",
   "clear": "清除",
   "colorModeDesc": "跟隨系統或固定淺色與深色玻璃對比度",

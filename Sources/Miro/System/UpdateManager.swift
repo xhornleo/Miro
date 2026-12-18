@@ -81,6 +81,36 @@ enum UpdateChecksumVerifier {
     }
 }
 
+struct AccessibilityReconcileResult: Sendable, Equatable {
+    let nextSelectionOrbEnabled: Bool
+    let nextNeedsReenableNotice: Bool
+    let shouldOpenShortcutsSettings: Bool
+}
+
+enum AccessibilityPermissionReconciler {
+    /// 启动或权限重检时同步划词浮标开关与更新后重新授权提醒：
+    /// 权限未开启时强制把开关切回关闭，绝不让界面假开启；若更新前已授权、更新后失效，则弹出提示并引导重开。
+    static func reconcile(
+        hasAccessibility: Bool,
+        currentSelectionOrbEnabled: Bool,
+        pendingPostUpdateCheck: Bool,
+        existingNotice: Bool
+    ) -> AccessibilityReconcileResult {
+        if hasAccessibility {
+            return AccessibilityReconcileResult(
+                nextSelectionOrbEnabled: currentSelectionOrbEnabled,
+                nextNeedsReenableNotice: false,
+                shouldOpenShortcutsSettings: false
+            )
+        }
+        return AccessibilityReconcileResult(
+            nextSelectionOrbEnabled: false,
+            nextNeedsReenableNotice: pendingPostUpdateCheck || existingNotice,
+            shouldOpenShortcutsSettings: pendingPostUpdateCheck
+        )
+    }
+}
+
 // MARK: - GitHub Release 数据模型
 
 struct GitHubReleaseAsset: Decodable, Sendable, Equatable {
@@ -304,7 +334,13 @@ final class UpdateManager: NSObject, ObservableObject {
                     self?.handleDownloadProgress(written: written, expected: expected)
                 }
             },
-            onFinish: { [weak self] tempLocation in
+            onFinish: { [weak self] tempLocation, httpStatusCode in
+                if let code = httpStatusCode, !(200...299).contains(code) {
+                    Task { @MainActor [weak self] in
+                        self?.failUpdate(L10n.t(.updateDownloadFailed), candidate: candidate)
+                    }
+                    return
+                }
                 let copiedURL = dir.appendingPathComponent(candidate.zipAsset.name)
                 do {
                     if FileManager.default.fileExists(atPath: copiedURL.path) {
@@ -428,11 +464,18 @@ final class UpdateManager: NSObject, ObservableObject {
             }
 
             state = .installing(candidate)
-            try launchAtomicReplaceScript(
-                currentAppPath: currentAppURL.path,
-                newAppPath: extractedApp.path,
-                stagingDir: stagingDir
-            )
+            let hadAXBeforeUpdate = SelectionCaptureManager.hasAccessibilityPermission(prompt: false) || settings.selectionOrbEnabled
+            settings.pendingPostUpdatePermissionCheck = hadAXBeforeUpdate
+            do {
+                try launchAtomicReplaceScript(
+                    currentAppPath: currentAppURL.path,
+                    newAppPath: extractedApp.path,
+                    stagingDir: stagingDir
+                )
+            } catch {
+                settings.pendingPostUpdatePermissionCheck = false
+                throw error
+            }
 
             // 交给独立进程接管替换并拉起新版本，当前进程平滑退出
             self.stagingDir = nil
@@ -465,6 +508,11 @@ final class UpdateManager: NSObject, ObservableObject {
             fi
             sleep 0.1
         done
+
+        if kill -0 "$APP_PID" 2>/dev/null; then
+            rm -rf "$STAGE_DIR"
+            exit 1
+        fi
 
         rm -rf "$BACKUP_APP"
         if ! mv "$TARGET_APP" "$BACKUP_APP"; then
@@ -556,12 +604,12 @@ private enum UpdateError: Error {
 
 private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let onProgress: @Sendable (Int64, Int64) -> Void
-    private let onFinish: @Sendable (URL) -> Void
+    private let onFinish: @Sendable (URL, Int?) -> Void
     private let onError: @Sendable (Error) -> Void
 
     init(
         onProgress: @escaping @Sendable (Int64, Int64) -> Void,
-        onFinish: @escaping @Sendable (URL) -> Void,
+        onFinish: @escaping @Sendable (URL, Int?) -> Void,
         onError: @escaping @Sendable (Error) -> Void
     ) {
         self.onProgress = onProgress
@@ -580,7 +628,8 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        onFinish(location)
+        let statusCode = (downloadTask.response as? HTTPURLResponse)?.statusCode
+        onFinish(location, statusCode)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

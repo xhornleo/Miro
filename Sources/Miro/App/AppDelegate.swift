@@ -69,12 +69,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupControllers()
         observeReopenNotification()
         observeLanguageChanges()
+        reconcileAccessibilityPermissionsOnLaunch()
         updateManager.startAutomaticChecks()
 
         // 首次安装启动时轻柔展示一次空态极光搜索胶囊；此后每次启动均静默驻留状态栏
         if !settings.hasLaunchedBefore {
             settings.hasLaunchedBefore = true
             panelController.showQuickLookupWithText("", focusInput: true)
+        }
+    }
+
+    private func reconcileAccessibilityPermissionsOnLaunch() {
+        let hasAX = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
+        let pendingCheck = settings.pendingPostUpdatePermissionCheck
+        if pendingCheck {
+            settings.pendingPostUpdatePermissionCheck = false
+        }
+
+        let result = AccessibilityPermissionReconciler.reconcile(
+            hasAccessibility: hasAX,
+            currentSelectionOrbEnabled: settings.selectionOrbEnabled,
+            pendingPostUpdateCheck: pendingCheck,
+            existingNotice: settings.needsAccessibilityReenableNotice
+        )
+
+        if settings.selectionOrbEnabled != result.nextSelectionOrbEnabled {
+            settings.selectionOrbEnabled = result.nextSelectionOrbEnabled
+        }
+        if settings.needsAccessibilityReenableNotice != result.nextNeedsReenableNotice {
+            settings.needsAccessibilityReenableNotice = result.nextNeedsReenableNotice
+        }
+        if !result.nextSelectionOrbEnabled {
+            selectionOrbController?.hide()
+        }
+        if result.shouldOpenShortcutsSettings {
+            settingsWindowController.show(tab: .gestures)
         }
     }
 
@@ -114,6 +143,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handleReopenRequest() {
         selectionOrbController?.hide()
+        if updateWindowController.isVisible {
+            updateWindowController.show()
+            return
+        }
         switch windowRouter.reopenTarget(isSettingsVisible: settingsWindowController.isVisible) {
         case .focusSettings:
             settingsWindowController.show()
@@ -124,6 +157,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handleWakeOrTogglePanel() {
         selectionOrbController?.hide()
+        if updateWindowController.isVisible {
+            updateWindowController.show()
+            return
+        }
         switch windowRouter.wakeTarget(isSettingsVisible: settingsWindowController.isVisible) {
         case .focusSettings:
             settingsWindowController.show()
@@ -132,14 +169,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func presentSettings(fromMainPanel: Bool) {
+    private func presentSettings(fromMainPanel: Bool, tab: SettingsView.SettingsTab? = nil) {
         windowRouter.openSettings(
             fromMainPanel: fromMainPanel,
             isSettingsVisible: settingsWindowController.isVisible
         )
         selectionOrbController?.hide()
         panelController.hide()
-        settingsWindowController.show()
+        settingsWindowController.show(tab: tab)
     }
 
     private func setupControllers() {
@@ -283,8 +320,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleSelectionOrb() {
-        settings.selectionOrbEnabled.toggle()
         if !settings.selectionOrbEnabled {
+            let hasAX = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
+            guard hasAX else {
+                _ = SelectionCaptureManager.hasAccessibilityPermission(prompt: true)
+                SelectionCaptureManager.openAccessibilitySettings()
+                presentSettings(fromMainPanel: panelController.isVisible, tab: .gestures)
+                return
+            }
+            settings.needsAccessibilityReenableNotice = false
+            settings.selectionOrbEnabled = true
+        } else {
+            settings.selectionOrbEnabled = false
             selectionOrbController?.hide()
         }
     }

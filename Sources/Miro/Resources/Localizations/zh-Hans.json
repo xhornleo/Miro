@@ -14,6 +14,8 @@
   "axGrantedTitle": "辅助功能权限已开启",
   "axMissingTitle": "开启辅助功能以启用划词光珠与无痕划词",
   "axPrivacyNote": "仅用于按需读取选中文本，不记录或上传任何隐私内容",
+  "axReenableAfterUpdateDesc": "系统在应用更新后重置了授权，已自动关闭划词浮标。请在系统设置中先取消再重新勾选 Miro，随后重新打开上方开关。",
+  "axReenableAfterUpdateTitle": "更新后需重新开启辅助功能权限",
   "cancel": "取消",
   "clear": "清空",
   "colorModeDesc": "浅色与深色模式均已独立调校对比度与玻璃通透感",

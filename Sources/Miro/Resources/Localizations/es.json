@@ -14,6 +14,8 @@
   "axGrantedTitle": "Permiso de Accesibilidad concedido",
   "axMissingTitle": "Activa Accesibilidad para el orbe y la captura por atajo",
   "axPrivacyNote": "Solo se usa para leer el texto seleccionado cuando lo solicitas.",
+  "axReenableAfterUpdateDesc": "macOS restableció el permiso al actualizar y se desactivó el orbe de selección. Desmarca y vuelve a marcar Miro en Ajustes del Sistema y luego activa el interruptor.",
+  "axReenableAfterUpdateTitle": "Vuelve a activar Accesibilidad tras actualizar",
   "cancel": "Cancelar",
   "clear": "Borrar",
   "colorModeDesc": "Sigue el sistema o fija el contraste Claro / Oscuro",

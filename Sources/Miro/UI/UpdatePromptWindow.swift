@@ -374,6 +374,21 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
         window?.close()
     }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        switch UpdateManager.shared.state {
+        case .verifying, .installing:
+            return false
+        default:
+            return true
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if case .downloading = UpdateManager.shared.state {
+            UpdateManager.shared.cancelDownload()
+        }
+    }
+
     private func bringToFront(_ window: NSWindow) {
         NSApp.activate(ignoringOtherApps: true)
         if window.isMiniaturized {

@@ -729,4 +729,58 @@ final class MiroCoreTests: XCTestCase {
         XCTAssertEqual(parsed, actualHash)
         XCTAssertNil(UpdateChecksumVerifier.expectedSHA256(forFileName: "missing.zip", in: manifest))
     }
+
+    func testAccessibilityReconcilerTurnsOffOrbAndPromptsAfterUpdateWhenPermissionReset() {
+        // 场景 1：更新前开启了划词浮标，更新后系统重置辅助功能权限 -> 强制关闭开关 + 显示重授权提醒 + 自动打开快捷键设置页
+        let afterUpdateReset = AccessibilityPermissionReconciler.reconcile(
+            hasAccessibility: false,
+            currentSelectionOrbEnabled: true,
+            pendingPostUpdateCheck: true,
+            existingNotice: false
+        )
+        XCTAssertEqual(afterUpdateReset, AccessibilityReconcileResult(
+            nextSelectionOrbEnabled: false,
+            nextNeedsReenableNotice: true,
+            shouldOpenShortcutsSettings: true
+        ))
+
+        // 场景 2：常规启动且未授权（含首次安装或手动撤销）-> 强制关闭开关，不弹更新提醒弹窗
+        let coldLaunchNoAX = AccessibilityPermissionReconciler.reconcile(
+            hasAccessibility: false,
+            currentSelectionOrbEnabled: true,
+            pendingPostUpdateCheck: false,
+            existingNotice: false
+        )
+        XCTAssertEqual(coldLaunchNoAX, AccessibilityReconcileResult(
+            nextSelectionOrbEnabled: false,
+            nextNeedsReenableNotice: false,
+            shouldOpenShortcutsSettings: false
+        ))
+
+        // 场景 3：用户重新在系统设置勾选 Miro 辅助功能后 -> 清除提醒，保留用户当前开关状态
+        let restoredAX = AccessibilityPermissionReconciler.reconcile(
+            hasAccessibility: true,
+            currentSelectionOrbEnabled: false,
+            pendingPostUpdateCheck: true,
+            existingNotice: true
+        )
+        XCTAssertEqual(restoredAX, AccessibilityReconcileResult(
+            nextSelectionOrbEnabled: false,
+            nextNeedsReenableNotice: false,
+            shouldOpenShortcutsSettings: false
+        ))
+
+        // 场景 4：权限正常且原本开启 -> 原样保持开启
+        let healthy = AccessibilityPermissionReconciler.reconcile(
+            hasAccessibility: true,
+            currentSelectionOrbEnabled: true,
+            pendingPostUpdateCheck: false,
+            existingNotice: false
+        )
+        XCTAssertEqual(healthy, AccessibilityReconcileResult(
+            nextSelectionOrbEnabled: true,
+            nextNeedsReenableNotice: false,
+            shouldOpenShortcutsSettings: false
+        ))
+    }
 }
