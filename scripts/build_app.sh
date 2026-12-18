@@ -10,6 +10,8 @@ cd "$ROOT_DIR"
 
 CONFIG="${1:-release}"
 APP_NAME="Miro"
+APP_VERSION="${MIRO_VERSION:-1.0.0}"
+APP_BUILD="${MIRO_BUILD:-1}"
 APP_BUNDLE="$ROOT_DIR/build/${APP_NAME}.app"
 
 if [[ ! -f "$ROOT_DIR/assets/AppIcon.icns" ]]; then
@@ -42,7 +44,7 @@ chmod +x "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 cp "$ROOT_DIR/assets/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp -R "$RESOURCE_BUNDLE" "$APP_BUNDLE/Contents/Resources/"
 
-cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
+cat > "$APP_BUNDLE/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -64,9 +66,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${APP_BUILD}</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>LSUIElement</key>

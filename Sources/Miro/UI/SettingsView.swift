@@ -5,6 +5,8 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject private var launchManager = LaunchAtLoginManager.shared
+    @ObservedObject private var updater = UpdateManager.shared
+    var onOpenUpdateWindow: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: SettingsTab = .engines
@@ -185,21 +187,48 @@ struct SettingsView: View {
 
             Spacer()
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.t(.activeEngineLabel)).font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
-                HStack(spacing: 6) {
-                    Circle().fill(theme.primaryColor).frame(width: 6, height: 6)
-                    Text(settings.activeEngineDisplayName).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.t(.activeEngineLabel)).font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+                    HStack(spacing: 6) {
+                        Circle().fill(theme.primaryColor).frame(width: 6, height: 6)
+                        Text(settings.activeEngineDisplayName).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    }
                 }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(GlassStyleResolver.subtleFill(for: colorScheme, dark: 0.05, light: 0.04))
+                )
+
+                Button {
+                    if updater.availableCandidate != nil {
+                        onOpenUpdateWindow()
+                    } else {
+                        Task { await updater.checkForUpdates(userInitiated: true) }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if updater.availableCandidate != nil {
+                            Circle().fill(.green).frame(width: 6, height: 6)
+                        }
+                        Text(sidebarVersionText)
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(updater.availableCandidate != nil ? .primary : .tertiary)
+                            .lineLimit(1)
+                        Spacer()
+                        Image(systemName: updater.availableCandidate != nil ? "arrow.down.circle.fill" : "arrow.clockwise")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(updater.availableCandidate != nil ? theme.primaryColor : .secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(GlassStyleResolver.subtleFill(for: colorScheme, dark: 0.05, light: 0.04))
-            )
             .padding(.horizontal, 14)
-            .padding(.bottom, 16)
+            .padding(.bottom, 14)
         }
     }
 
@@ -462,6 +491,59 @@ struct SettingsView: View {
                     options: TargetLanguage.allCases, label: \.localizedDisplayName, style: .menu, width: 150
                 )
             }
+
+            GlassCard(spacing: 12) {
+                SettingsToggleRow(
+                    title: L10n.t(.updateAutoCheckTitle),
+                    subtitle: L10n.t(.updateAutoCheckDesc),
+                    isOn: $settings.autoCheckUpdates
+                )
+                Divider().opacity(0.22)
+                SettingsRow(title: L10n.t(.updateCardTitle), subtitle: updateStatusSubtitle, subtitleSize: 11) {
+                    if let candidate = updater.availableCandidate {
+                        Button(L10n.t(.updateInstallNow)) {
+                            onOpenUpdateWindow()
+                            updater.startDownloadAndInstall(candidate)
+                        }
+                        .buttonStyle(LucidButtonStyle(variant: .accent(theme), compact: true))
+                    } else if updater.state.isBusy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button(L10n.t(.updateCheckNow)) {
+                            Task { await updater.checkForUpdates(userInitiated: true) }
+                        }
+                        .buttonStyle(LucidButtonStyle(variant: .subtle, compact: true))
+                    }
+                }
+            }
+        }
+    }
+
+    private var sidebarVersionText: String {
+        if let candidate = updater.availableCandidate {
+            return "v\(candidate.version)"
+        }
+        return "Miro v\(updater.currentVersion)"
+    }
+
+    private var updateStatusSubtitle: String {
+        switch updater.state {
+        case .idle:
+            return "\(L10n.t(.updateCurrentVersion)) v\(updater.currentVersion)"
+        case .checking:
+            return L10n.t(.updateChecking)
+        case .upToDate:
+            return "\(L10n.t(.updateUpToDate)) · v\(updater.currentVersion)"
+        case .available(let c):
+            return "\(L10n.t(.updateAvailableTitle)) v\(c.version) · \(c.formattedSize)"
+        case .downloading(_, let progress, _, _):
+            return "\(L10n.t(.updateDownloading)) \(Int(progress * 100))%"
+        case .verifying:
+            return L10n.t(.updateVerifying)
+        case .installing:
+            return L10n.t(.updateInstalling)
+        case .failed(let message, _):
+            return message
         }
     }
 
@@ -713,6 +795,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var cancellables = Set<AnyCancellable>()
 
     var onWindowWillClose: (() -> Void)?
+    var onOpenUpdateWindow: (() -> Void)?
 
     var isVisible: Bool {
         window?.isVisible ?? false
@@ -743,7 +826,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         glass.cornerRadius = 24
         Self.applyGlassAppearance(to: glass, style: AppSettings.shared.glassAppearance, colorMode: AppSettings.shared.colorMode)
 
-        let host = NSHostingView(rootView: SettingsView(settings: .shared))
+        let host = NSHostingView(rootView: SettingsView(
+            settings: .shared,
+            onOpenUpdateWindow: { [weak self] in self?.onOpenUpdateWindow?() }
+        ))
         host.frame = glass.bounds
         host.autoresizingMask = [.width, .height]
         host.wantsLayer = true

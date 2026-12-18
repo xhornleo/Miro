@@ -46,6 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let viewModel = TranslationViewModel()
     private lazy var panelController = FloatingPanelController(viewModel: viewModel)
     private let settingsWindowController = SettingsWindowController()
+    private let updateWindowController = UpdateWindowController()
+    private let updateManager = UpdateManager.shared
     private var windowRouter = WindowPresentationRouter()
     private var hotKeyManager: HotKeyManager?
     private var selectionManager: SelectionCaptureManager?
@@ -67,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupControllers()
         observeReopenNotification()
         observeLanguageChanges()
+        updateManager.startAutomaticChecks()
 
         // 首次安装启动时轻柔展示一次空态极光搜索胶囊；此后每次启动均静默驻留状态栏
         if !settings.hasLaunchedBefore {
@@ -153,6 +156,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        settingsWindowController.onOpenUpdateWindow = { [weak self] in
+            self?.presentUpdateWindow()
+        }
+
+        updateManager.onUpdateAvailable = { [weak self] _ in
+            self?.presentUpdateWindow()
+        }
+
         let captureManager = SelectionCaptureManager()
         selectionManager = captureManager
 
@@ -237,6 +248,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        let updateTitle: String
+        if let candidate = updateManager.availableCandidate {
+            updateTitle = "\(L10n.t(.menuUpdateAvailable)) v\(candidate.version)…"
+        } else {
+            updateTitle = L10n.t(.menuCheckUpdates)
+        }
+        let updateItem = NSMenuItem(title: updateTitle, action: #selector(checkForUpdatesFromMenu), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+
         let settingsItem = NSMenuItem(title: L10n.t(.menuPreferences), action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -266,6 +287,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !settings.selectionOrbEnabled {
             selectionOrbController?.hide()
         }
+    }
+
+    @objc private func checkForUpdatesFromMenu() {
+        presentUpdateWindow()
+        if updateManager.availableCandidate == nil && !updateManager.state.isBusy {
+            Task { await updateManager.checkForUpdates(userInitiated: true) }
+        }
+    }
+
+    private func presentUpdateWindow() {
+        selectionOrbController?.hide()
+        panelController.hide()
+        updateWindowController.show()
     }
 
     @objc private func openSettings() {

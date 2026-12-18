@@ -648,4 +648,85 @@ final class MiroCoreTests: XCTestCase {
         XCTAssertEqual(router.wakeTarget(isSettingsVisible: true), .focusSettings)
         XCTAssertEqual(router.reopenTarget(isSettingsVisible: true), .focusSettings)
     }
+
+    // MARK: - 自动更新版本比较、资产挑选与 SHA-256 校验测试
+
+    func testUpdateVersionComparatorHandlesSemVerAndPrerelease() {
+        XCTAssertEqual(UpdateVersionComparator.normalize(" v1.2.3 "), "1.2.3")
+        XCTAssertTrue(UpdateVersionComparator.isNewer("v1.0.1", than: "1.0.0"))
+        XCTAssertTrue(UpdateVersionComparator.isNewer("v1.0.10", than: "1.0.2"))
+        XCTAssertTrue(UpdateVersionComparator.isNewer("2.0.0", than: "1.9.9"))
+        XCTAssertTrue(UpdateVersionComparator.isNewer("1.1", than: "1.0.9"))
+        XCTAssertFalse(UpdateVersionComparator.isNewer("v1.0.0", than: "1.0.0"))
+        XCTAssertFalse(UpdateVersionComparator.isNewer("1.0.0", than: "1.0.1"))
+        XCTAssertTrue(UpdateVersionComparator.isNewer("1.0.0", than: "1.0.0-beta.1"))
+        XCTAssertFalse(UpdateVersionComparator.isNewer("1.0.0-beta.1", than: "1.0.0"))
+    }
+
+    func testUpdateCandidateSelectsPreferredArm64ZipAndChecksumManifest() {
+        let release = GitHubReleasePayload(
+            tagName: "v1.1.0",
+            name: "Miro 1.1.0",
+            body: "  - Added auto updater  ",
+            htmlURL: URL(string: "https://github.com/xhornleo/Miro/releases/tag/v1.1.0")!,
+            draft: false,
+            prerelease: false,
+            assets: [
+                GitHubReleaseAsset(
+                    name: "Miro-1.1.0-macOS-arm64.dmg",
+                    browserDownloadURL: URL(string: "https://example.com/Miro.dmg")!,
+                    size: 2_400_000
+                ),
+                GitHubReleaseAsset(
+                    name: "Miro-1.1.0-macOS-arm64.zip",
+                    browserDownloadURL: URL(string: "https://example.com/Miro.zip")!,
+                    size: 2_100_000
+                ),
+                GitHubReleaseAsset(
+                    name: "SHA256SUMS.txt",
+                    browserDownloadURL: URL(string: "https://example.com/SHA256SUMS.txt")!,
+                    size: 186
+                )
+            ]
+        )
+
+        let candidate = UpdateCandidate.from(release: release)
+        XCTAssertNotNil(candidate)
+        XCTAssertEqual(candidate?.version, "1.1.0")
+        XCTAssertEqual(candidate?.zipAsset.name, "Miro-1.1.0-macOS-arm64.zip")
+        XCTAssertEqual(candidate?.checksumAsset?.name, "SHA256SUMS.txt")
+        XCTAssertEqual(candidate?.releaseNotes, "- Added auto updater")
+
+        let draftRelease = GitHubReleasePayload(
+            tagName: "v1.2.0",
+            name: nil,
+            body: nil,
+            htmlURL: URL(string: "https://github.com/xhornleo/Miro/releases/tag/v1.2.0")!,
+            draft: true,
+            prerelease: false,
+            assets: release.assets
+        )
+        XCTAssertNil(UpdateCandidate.from(release: draftRelease))
+    }
+
+    func testUpdateChecksumVerifierParsesManifestAndComputesFileSHA256() throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("miro-sha256-test-\(UUID().uuidString).bin")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        try Data("miro-update-payload".utf8).write(to: tempURL)
+        let actualHash = try UpdateChecksumVerifier.sha256Hex(ofFileAt: tempURL)
+        XCTAssertEqual(actualHash.count, 64)
+
+        let manifest = """
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Miro-1.1.0-macOS-arm64.dmg
+        \(actualHash.uppercased()) *Miro-1.1.0-macOS-arm64.zip
+        """
+        let parsed = UpdateChecksumVerifier.expectedSHA256(
+            forFileName: "Miro-1.1.0-macOS-arm64.zip",
+            in: manifest
+        )
+        XCTAssertEqual(parsed, actualHash)
+        XCTAssertNil(UpdateChecksumVerifier.expectedSHA256(forFileName: "missing.zip", in: manifest))
+    }
 }

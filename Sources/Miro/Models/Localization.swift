@@ -60,7 +60,7 @@ enum L10nKey: String, CaseIterable {
 
     // 菜单栏
     case menuTooltip, menuTogglePanel, menuTranslateClipboard
-    case menuEnableOrb, menuPreferences, menuQuit
+    case menuEnableOrb, menuCheckUpdates, menuUpdateAvailable, menuPreferences, menuQuit
 
     // 设置导航
     case tabEngines, tabShortcuts, tabAppearance, activeEngineLabel
@@ -90,6 +90,15 @@ enum L10nKey: String, CaseIterable {
     case accentThemeTitle, themeGlacier, themeAurora, themeAmber, themeMonochrome
     case panelPositionTitle, panelPositionDesc, posNearCursor, posScreenCenter
     case defaultTargetLangTitle, defaultTargetLangDesc
+
+    // 自动更新
+    case updateCardTitle, updateAutoCheckTitle, updateAutoCheckDesc
+    case updateCurrentVersion, updateCheckNow, updateChecking, updateUpToDate
+    case updateAvailableTitle, updateInstallNow, updateLater, updateSkipVersion
+    case updateDownloading, updateVerifying, updateInstalling
+    case updateCancel, updateRetry, updateOpenInBrowser, updateNotesEmpty
+    case updateCheckFailed, updateDownloadFailed, updateChecksumFailed
+    case updateInstallFailed, updateNotWritable
 }
 
 enum L10n {

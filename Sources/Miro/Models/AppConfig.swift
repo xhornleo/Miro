@@ -279,6 +279,8 @@ private struct PersistedSettings: Codable {
     var selectionOrbEnabled: Bool = true
     var selectionOrbHoverTrigger: Bool = true
     var hasLaunchedBefore: Bool = false
+    var autoCheckUpdates: Bool = true
+    var skippedUpdateVersion: String? = nil
     var togglePanelShortcut: HotKeyShortcut = .defaultTogglePanel
     var selectionTranslateShortcut: HotKeyShortcut = .defaultSelectionTranslate
     var customModels: [CustomModelConfig] = []
@@ -302,6 +304,8 @@ private extension PersistedSettings {
         selectionOrbEnabled = c.decode(.selectionOrbEnabled, default: true)
         selectionOrbHoverTrigger = c.decode(.selectionOrbHoverTrigger, default: true)
         hasLaunchedBefore = c.decode(.hasLaunchedBefore, default: false)
+        autoCheckUpdates = c.decode(.autoCheckUpdates, default: true)
+        skippedUpdateVersion = try? c.decodeIfPresent(String.self, forKey: .skippedUpdateVersion)
         togglePanelShortcut = c.decode(.togglePanelShortcut, default: .defaultTogglePanel)
         selectionTranslateShortcut = c.decode(.selectionTranslateShortcut, default: .defaultSelectionTranslate)
         customModels = c.decode(.customModels, default: [])
@@ -330,6 +334,8 @@ final class AppSettings: ObservableObject {
     @Published var selectionOrbEnabled: Bool = true { didSet { save() } }
     @Published var selectionOrbHoverTrigger: Bool = true { didSet { save() } }
     @Published var hasLaunchedBefore: Bool = false { didSet { save() } }
+    @Published var autoCheckUpdates: Bool = true { didSet { save() } }
+    @Published var skippedUpdateVersion: String? = nil { didSet { save() } }
     @Published var togglePanelShortcut: HotKeyShortcut = .defaultTogglePanel { didSet { save() } }
     @Published var selectionTranslateShortcut: HotKeyShortcut = .defaultSelectionTranslate { didSet { save() } }
     @Published var customModels: [CustomModelConfig] = [] {
@@ -436,6 +442,8 @@ final class AppSettings: ObservableObject {
         selectionOrbEnabled = decoded.selectionOrbEnabled
         selectionOrbHoverTrigger = decoded.selectionOrbHoverTrigger
         hasLaunchedBefore = decoded.hasLaunchedBefore
+        autoCheckUpdates = decoded.autoCheckUpdates
+        skippedUpdateVersion = decoded.skippedUpdateVersion
         togglePanelShortcut = decoded.togglePanelShortcut
         selectionTranslateShortcut = decoded.selectionTranslateShortcut
 
@@ -470,7 +478,8 @@ final class AppSettings: ObservableObject {
                 appLanguage: appLanguage, glassAppearance: glassAppearance, colorMode: colorMode,
                 prismTheme: prismTheme, panelPositionMode: panelPositionMode,
                 selectionOrbEnabled: selectionOrbEnabled, selectionOrbHoverTrigger: selectionOrbHoverTrigger,
-                hasLaunchedBefore: hasLaunchedBefore, togglePanelShortcut: togglePanelShortcut,
+                hasLaunchedBefore: hasLaunchedBefore, autoCheckUpdates: autoCheckUpdates,
+                skippedUpdateVersion: skippedUpdateVersion, togglePanelShortcut: togglePanelShortcut,
                 selectionTranslateShortcut: selectionTranslateShortcut, customModels: customModels
             )
             let data = try encoder.encode(payload)
