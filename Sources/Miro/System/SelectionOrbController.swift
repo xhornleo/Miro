@@ -423,12 +423,9 @@ final class SelectionOrbController {
         let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let marginOffset = (panelSize - 32) / 2
-        // 默认落在鼠标右下方，主动避开网页划词后通常弹在选区正上方的内置工具栏；靠近屏幕底部时自动翻到上方
-        let preferredY = mouse.y - 34 - marginOffset
-        let resolvedY = preferredY >= visible.minY + 6 ? preferredY : (mouse.y + 12 - marginOffset)
         let origin = NSPoint(
-            x: min(max(mouse.x + 14 - marginOffset, visible.minX + 6), visible.maxX - panelSize - 6),
-            y: min(max(resolvedY, visible.minY + 6), visible.maxY - panelSize - 6)
+            x: min(max(mouse.x + 12 - marginOffset, visible.minX + 6), visible.maxX - panelSize - 6),
+            y: min(max(mouse.y + 8 - marginOffset, visible.minY + 6), visible.maxY - panelSize - 6)
         )
 
         panel.setFrameOrigin(origin)
