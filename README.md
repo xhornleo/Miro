@@ -12,13 +12,15 @@
 
 <br />
 
-![Miro Floating Multi-Island Liquid Glass Interface](./assets/showcase/hero.jpg)
+<div align="center">
+  <img src="./assets/showcase/hero-demo.gif" width="960" alt="Miro Hover-to-Translate Orb, Multi-Island Liquid Glass, Live Streaming, and Liquid Jelly Action Dock" />
+</div>
 
 <br />
 
 ## Philosophy
 
-Most translation tools crowd your screen with rigid boxes, dense toolbars, and dozens of engines you never touch. **Miro** strips translation down to pure intent: select or type, read the meaning, and stay in flow.
+Most translation tools crowd your screen with rigid boxes, dense toolbars, and visual noise. **Miro** strips translation down to pure intent: hover, type, read, and stay in flow.
 
 Built natively in Swift and SwiftUI for **macOS 26+**, Miro embraces Apple's **Liquid Glass** material language—floating as detached, light-refracting glass islands directly over your workspace.
 
@@ -27,24 +29,38 @@ Built natively in Swift and SwiftUI for **macOS 26+**, Miro embraces Apple's **L
 ## Highlights
 
 ### Floating Multi-Island Liquid Glass
-- **Detached Glass Architecture**: A compact top control pill, a borderless editorial translation crystal, and symmetrical floating action capsules—separated by real air gaps so your wallpaper and documents breathe through.
-- **Fluid Two-State Morphing**: Summon Miro as a sleek 58pt quick-input capsule; submit text and watch it unfold smoothly into a full translation canvas with adaptive typography.
-- **Light & Dark Harmony**: Tuned optical rim highlights, contrast ratios, and glass translucency across both Light Mode and Dark Mode, with **Regular** and **Clear** glass styles plus four subtle refractive accent themes.
+- **Detached Glass Architecture**: A split top orbit bar, a borderless editorial hero card, and a floating action dock—separated by real air gaps so your wallpaper and documents breathe through.
+- **Fluid Two-State Morphing**: Summon Miro as a sleek 58pt Spotlight quick-input capsule; submit text and watch it unfold smoothly into a full translation canvas with adaptive typography and part-of-speech chips.
+- **Light & Dark Harmony**: Tuned optical rim highlights, contrast ratios, and glass translucency across both Light Mode and Dark Mode, with **Regular** and **Clear** glass styles plus four refractive Prism accent themes (`Glacier`, `Aurora`, `Amber`, and `Pure`).
 
-![Miro Light and Dark Mode Harmony](./assets/showcase/modes.jpg)
+### Liquid Jelly Action Dock
+- **Drag-to-Bond Physics**: Three floating glass capsules—`Copy`, `Source | Target`, and `Speak`—form an elastic liquid dock beneath your translation.
+- **Effortless Dual-Language Control**: Grab the center language capsule and glide left to copy or right to speak in either source or target language, complete with organic glass bonding, emerald confirmation, and live acoustic waveform bars.
 
-### Effortless Capture & Flow
-- **Hover-to-Translate Orb**: Select text in browsers, PDFs, or editors and a tiny refractive lens orb appears beside your cursor—glide over it to capture and translate without polluting your clipboard. Smart UI inspection automatically ignores Finder folder clicks, buttons, and non-text surfaces.
-- **Global Custom Hotkeys**: Record your own shortcuts for toggling the floating panel (auto-focused for instant typing) and direct selection translation, with automatic conflict detection.
-- **Silent Menu Bar Companion**: Lives quietly in the menu bar with a custom dual-lens template icon, one-click toggle to pause the selection orb, single-instance protection, and native Launch at Login support.
+<br />
 
-### Free & Bring-Your-Own AI
-- **Zero-Config Free Translation**: Ready out of the box with automatic long-text semantic chunking and instant dictionary part-of-speech tags for single-word lookups.
-- **Any OpenAI-Compatible Model**: Connect DeepSeek, OpenRouter, Gemini, SiliconFlow, local Ollama, or any custom endpoint with live token-by-token streaming and structured word formatting.
-- **Smart Language Detection & Instant Swap**: Automatically detects Chinese, English, Japanese, Korean, French, and German—including mixed-language technical text—prevents same-language translation collisions, and supports one-click bidirectional swap.
+<div align="center">
+  <img src="./assets/showcase/features-showcase.gif" width="960" alt="Miro Light and Dark Liquid Glass, Prism Themes, Multi-Engine Matrix, Custom Hotkeys, and 12 Languages" />
+</div>
 
-### Symmetrical Dual-Language Actions
-- **Twin Floating Pills**: Perfectly mirrored copy and speech capsules sit beneath the translation card, supporting both source and target languages with zero visual clutter and real-time voice playback feedback.
+<br />
+
+### Hover-to-Translate Lens Orb
+- **Zero-Click Capture**: Select text in browsers, PDFs, or editors and Miro's miniature dual-lens orb floats up beside your cursor—glide over it to translate immediately with zero clipboard pollution.
+- **Accessibility-Verified Precision**: Smart UI inspection recognizes genuine text selections and automatically ignores Finder clicks, buttons, sliders, and non-text chrome.
+
+### Multi-Engine Matrix
+- **Zero-Config Free Translate**: Ready immediately out of the box with Google primary and automatic fallback routing, concurrent long-text semantic chunking, an instant **0ms LRU translation cache**, and dictionary part-of-speech tags for single-word lookups.
+- **Bring-Your-Own Streaming AI**: Connect **DeepSeek**, **OpenRouter**, **Gemini**, **SiliconFlow**, local **Ollama**, or any OpenAI-compatible Chat Completions endpoint with live token-by-token streaming and built-in connection testing.
+
+### 12-Language Smart Detection & Instant Swap
+- **Mixed-Text Aware**: Automatically detects and translates across **12 languages**—English, Simplified Chinese, Traditional Chinese, Japanese, Korean, French, German, Spanish, Portuguese, Russian, Italian, and Arabic—including technical prose with mixed scripts.
+- **One-Click Bidirectional Swap**: Prevents same-language translation collisions and flips source and target languages instantaneously.
+
+### Custom Global Hotkeys & Smart Window Flow
+- **Live Conflict Detection**: Record custom global shortcuts for toggling the auto-focused floating panel (`⌥ Space`) and translating selected text (`⌥ D`), applied immediately with conflict checks.
+- **Smart Settings Priority**: Preferences stay cleanly in front whenever opened on top of the floating panel and automatically restore your translation panel on close.
+- **Silent Menu Bar Companion**: Lives unobtrusively in the macOS menu bar with a custom dual-lens Retina icon, one-click hover-orb pause toggle, single-instance guard, native Launch at Login, and **8 localized interface languages**.
 
 ---
 
