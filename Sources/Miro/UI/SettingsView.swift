@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var selectedTab: SettingsTab = .engines
     @State private var accessibilityGranted = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
     @State private var hotKeyConflictMessage: String?
+    @State private var managerConflictWarning: String? = HotKeyManager.active?.conflictWarning
     @State private var editingModel: CustomModelConfig?
     @State private var isCreatingNewModel = false
     @Namespace private var navNS
@@ -83,7 +84,11 @@ struct SettingsView: View {
                     .transition(.opacity)
 
                 ModelEditorGlassModal(
-                    initialModel: draft, isNew: isCreatingNewModel, theme: theme, glassStyle: effectiveModalGlassStyle,
+                    initialModel: draft,
+                    isNew: isCreatingNewModel,
+                    initiallyActive: isCreatingNewModel || settings.selectedEngine == .custom(draft.id),
+                    theme: theme,
+                    glassStyle: effectiveModalGlassStyle,
                     onSave: { saved, setAsActive in
                         if isCreatingNewModel {
                             settings.addModel(saved, selectImmediately: setAsActive)
@@ -99,10 +104,22 @@ struct SettingsView: View {
             }
         }
         .frame(width: 700, height: 550)
-        .onAppear {
-            accessibilityGranted = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
-            launchManager.refresh()
+        .onAppear(perform: refreshLiveState)
+        .onReceive(NotificationCenter.default.publisher(for: SettingsWindowController.settingsDidOpenNotification)) { _ in
+            refreshLiveState()
         }
+        .onReceive(
+            HotKeyManager.active?.$conflictWarning.eraseToAnyPublisher()
+                ?? Empty<String?, Never>().eraseToAnyPublisher()
+        ) { warning in
+            managerConflictWarning = warning
+        }
+    }
+
+    private func refreshLiveState() {
+        accessibilityGranted = SelectionCaptureManager.hasAccessibilityPermission(prompt: false)
+        launchManager.refresh()
+        managerConflictWarning = HotKeyManager.active?.conflictWarning
     }
 
     private func openModelEditor(_ model: CustomModelConfig, isNew: Bool) {
@@ -322,7 +339,12 @@ struct SettingsView: View {
             HStack(alignment: .bottom) {
                 pageHeading(.shortcutsTitle, .shortcutsSubtitle)
                 Spacer()
-                Button(L10n.t(.resetDefaults)) { settings.resetHotKeysToDefault() }
+                Button(L10n.t(.resetDefaults)) {
+                    HotKeyRecorderCoordinator.shared.cancelAll()
+                    hotKeyConflictMessage = nil
+                    settings.resetHotKeysToDefault()
+                    managerConflictWarning = HotKeyManager.active?.conflictWarning
+                }
                     .buttonStyle(LucidButtonStyle(variant: .subtle, compact: true))
             }
 
@@ -331,7 +353,7 @@ struct SettingsView: View {
                 Divider().opacity(0.25)
                 hotKeyRow(.shortcutSelectionTitle, .shortcutSelectionDesc, shortcut: $settings.selectionTranslateShortcut, other: settings.togglePanelShortcut)
 
-                if let warning = hotKeyConflictMessage ?? HotKeyManager.active?.conflictWarning {
+                if let warning = hotKeyConflictMessage ?? managerConflictWarning {
                     HStack(spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(.orange)
                         Text(warning).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -400,9 +422,9 @@ struct SettingsView: View {
             GlassCard(spacing: 14) {
                 pickerRow(.appLanguageTitle, .appLanguageDesc, id: "appLang", selection: $settings.appLanguage, options: AppLanguage.allCases, label: \.localizedDisplayName, style: .menu, width: 150)
                 Divider().opacity(0.25)
-                pickerRow(.colorModeTitle, .colorModeDesc, id: "colorMode", selection: $settings.colorMode, options: AppColorMode.allCases, label: \.localizedName, style: .segmented, width: 210)
+                pickerRow(.colorModeTitle, .colorModeDesc, id: "colorMode", selection: $settings.colorMode, options: AppColorMode.allCases, label: \.localizedName, style: .segmented, width: 230)
                 Divider().opacity(0.25)
-                pickerRow(.glassStyleTitle, .glassStyleDesc, id: "glassStyle", selection: $settings.glassAppearance, options: GlassAppearance.allCases, label: \.localizedName, style: .segmented, width: 210)
+                pickerRow(.glassStyleTitle, .glassStyleDesc, id: "glassStyle", selection: $settings.glassAppearance, options: GlassAppearance.allCases, label: \.localizedName, style: .segmented, width: 230)
             }
 
             VStack(alignment: .leading, spacing: 10) {
@@ -429,11 +451,14 @@ struct SettingsView: View {
             }
 
             GlassCard(spacing: 14) {
-                pickerRow(.panelPositionTitle, .panelPositionDesc, id: "panelPos", selection: $settings.panelPositionMode, options: PanelPositionMode.allCases, label: \.localizedName, style: .segmented, width: 210)
+                pickerRow(.panelPositionTitle, .panelPositionDesc, id: "panelPos", selection: $settings.panelPositionMode, options: PanelPositionMode.allCases, label: \.localizedName, style: .segmented, width: 230)
                 Divider().opacity(0.25)
                 pickerRow(
                     .defaultTargetLangTitle, .defaultTargetLangDesc, id: "targetLang",
-                    selection: Binding(get: { settings.targetLanguage }, set: { settings.setUserTargetLanguage($0) }),
+                    selection: Binding(
+                        get: { settings.hasUserCustomizedTargetLanguage ? settings.targetLanguage : .auto },
+                        set: { settings.setUserTargetLanguage($0) }
+                    ),
                     options: TargetLanguage.allCases, label: \.localizedDisplayName, style: .menu, width: 150
                 )
             }
@@ -490,13 +515,16 @@ private struct SettingsToggleRow: View {
     @Binding var isOn: Bool
 
     var body: some View {
-        Toggle(isOn: $isOn) {
+        HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .semibold))
                 Text(subtitle).font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
+            Spacer()
+            Toggle("", isOn: $isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
         }
-        .toggleStyle(.switch)
     }
 }
 
@@ -512,22 +540,41 @@ private struct ModelEditorGlassModal: View {
     var onCancel: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var setAsActive = true
+    @State private var setAsActive: Bool
     @State private var isTesting = false
     @State private var testStatusMessage: String?
     @State private var testSucceeded = false
+    @State private var testTask: Task<Void, Never>?
     private let tester = OpenAICompatibleService()
 
     init(
-        initialModel: CustomModelConfig, isNew: Bool, theme: PrismAccentTheme, glassStyle: Glass,
-        onSave: @escaping (CustomModelConfig, Bool) -> Void, onCancel: @escaping () -> Void
+        initialModel: CustomModelConfig,
+        isNew: Bool,
+        initiallyActive: Bool,
+        theme: PrismAccentTheme,
+        glassStyle: Glass,
+        onSave: @escaping (CustomModelConfig, Bool) -> Void,
+        onCancel: @escaping () -> Void
     ) {
         self._model = State(initialValue: initialModel)
-        self.isNew = isNew; self.theme = theme; self.glassStyle = glassStyle
-        self.onSave = onSave; self.onCancel = onCancel
+        self._setAsActive = State(initialValue: initiallyActive)
+        self.isNew = isNew
+        self.theme = theme
+        self.glassStyle = glassStyle
+        self.onSave = onSave
+        self.onCancel = onCancel
+    }
+
+    private var sanitizedModel: CustomModelConfig {
+        var copy = model
+        copy.name = model.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        copy.baseURL = model.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        copy.model = model.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return copy
     }
 
     var body: some View {
+        let cleaned = sanitizedModel
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 PrismOrbView(theme: theme, isActive: isTesting, size: 26)
@@ -537,11 +584,12 @@ private struct ModelEditorGlassModal: View {
                     Text(L10n.t(.modelModalSubtitle)).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(action: onCancel) {
+                Button(action: cancelModal) {
                     Image(systemName: "xmark").font(.system(size: 10.5, weight: .bold)).foregroundStyle(.secondary).frame(width: 26, height: 26)
                 }
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .circle)
+                .help(L10n.t(.tooltipClose))
             }
 
             VStack(spacing: 10) {
@@ -576,14 +624,19 @@ private struct ModelEditorGlassModal: View {
                     }
                 }
                 .buttonStyle(LucidButtonStyle(variant: .subtle))
-                .disabled(isTesting || model.baseURL.isEmpty || model.model.isEmpty)
+                .disabled(isTesting || cleaned.baseURL.isEmpty || cleaned.model.isEmpty)
 
                 Spacer()
 
-                Button(L10n.t(.cancel), action: onCancel).buttonStyle(LucidButtonStyle(variant: .subtle))
-                Button(L10n.t(.save)) { onSave(model, setAsActive) }
-                    .buttonStyle(LucidButtonStyle(variant: .accent(theme)))
-                    .disabled(model.name.trimmingCharacters(in: .whitespaces).isEmpty || model.baseURL.isEmpty || model.model.isEmpty)
+                Button(L10n.t(.cancel), action: cancelModal)
+                    .buttonStyle(LucidButtonStyle(variant: .subtle))
+                    .keyboardShortcut(.cancelAction)
+                Button(L10n.t(.save)) {
+                    cancelConnectionTest()
+                    onSave(sanitizedModel, setAsActive)
+                }
+                .buttonStyle(LucidButtonStyle(variant: .accent(theme)))
+                .disabled(cleaned.name.isEmpty || cleaned.baseURL.isEmpty || cleaned.model.isEmpty)
             }
         }
         .padding(22)
@@ -591,11 +644,16 @@ private struct ModelEditorGlassModal: View {
         .glassEffect(glassStyle, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(PrismaticEdgeOverlay(theme: theme, isAnimating: isTesting, cornerRadius: 24))
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.16), radius: 28, y: 12)
+        .onExitCommand(perform: cancelModal)
+        .onDisappear(perform: cancelConnectionTest)
     }
 
     private func inputField(_ title: L10nKey, placeholder: String, text: Binding<String>, secure: Bool = false) -> some View {
         HStack(spacing: 12) {
-            Text(L10n.t(title)).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).frame(width: 58, alignment: .trailing)
+            Text(L10n.t(title))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 74, alignment: .trailing)
             Group {
                 if secure { SecureField(placeholder, text: text) } else { TextField(placeholder, text: text) }
             }
@@ -606,20 +664,41 @@ private struct ModelEditorGlassModal: View {
         }
     }
 
+    private func cancelModal() {
+        cancelConnectionTest()
+        onCancel()
+    }
+
+    private func cancelConnectionTest() {
+        testTask?.cancel()
+        testTask = nil
+        isTesting = false
+    }
+
     private func runConnectionTest() {
+        testTask?.cancel()
         isTesting = true
         testStatusMessage = nil
-        let snapshot = model
-        Task { @MainActor in
+        let snapshot = sanitizedModel
+        testTask = Task { @MainActor in
+            defer {
+                if !Task.isCancelled {
+                    isTesting = false
+                    testTask = nil
+                }
+            }
             do {
                 let output = try await tester.testConnection(config: snapshot)
+                guard !Task.isCancelled else { return }
                 testSucceeded = true
                 testStatusMessage = "连接成功：\"Hello\" → \"\(output)\""
+            } catch is CancellationError {
+                return
             } catch {
+                guard !Task.isCancelled else { return }
                 testSucceeded = false
                 testStatusMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
-            isTesting = false
         }
     }
 }
@@ -628,8 +707,9 @@ private struct ModelEditorGlassModal: View {
 
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
+    static let settingsDidOpenNotification = Notification.Name("com.xhorn.miro.settingsDidOpen")
+
     private var window: NSWindow?
-    private var glassView: NSGlassEffectView?
     private var cancellables = Set<AnyCancellable>()
 
     var onWindowWillClose: (() -> Void)?
@@ -640,6 +720,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func show() {
         if let window {
+            if let glass = window.contentView as? NSGlassEffectView {
+                Self.applyGlassAppearance(to: glass, style: AppSettings.shared.glassAppearance, colorMode: AppSettings.shared.colorMode)
+            }
             bringToFront(window)
             return
         }
@@ -678,12 +761,37 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             }
             .store(in: &cancellables)
 
+        NSApp.publisher(for: \.effectiveAppearance)
+            .receive(on: RunLoop.main)
+            .sink { [weak glass] _ in
+                guard let glass else { return }
+                Self.applyGlassAppearance(
+                    to: glass,
+                    style: AppSettings.shared.glassAppearance,
+                    colorMode: AppSettings.shared.colorMode
+                )
+            }
+            .store(in: &cancellables)
+
+        DistributedNotificationCenter.default()
+            .publisher(for: Notification.Name("AppleInterfaceThemeChangedNotification"))
+            .receive(on: RunLoop.main)
+            .sink { [weak glass] _ in
+                guard let glass else { return }
+                Self.applyGlassAppearance(
+                    to: glass,
+                    style: AppSettings.shared.glassAppearance,
+                    colorMode: AppSettings.shared.colorMode
+                )
+            }
+            .store(in: &cancellables)
+
         self.window = window
-        self.glassView = glass
         bringToFront(window)
     }
 
     func windowWillClose(_ notification: Notification) {
+        HotKeyRecorderCoordinator.shared.cancelAll()
         onWindowWillClose?()
     }
 
@@ -693,6 +801,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             window.deminiaturize(nil)
         }
         window.makeKeyAndOrderFront(nil)
+        NotificationCenter.default.post(name: Self.settingsDidOpenNotification, object: nil)
     }
 
     private static func applyGlassAppearance(to glass: NSGlassEffectView, style: GlassAppearance, colorMode: AppColorMode) {

@@ -3,8 +3,19 @@ import ApplicationServices
 
 @MainActor
 enum AXHelper {
+    private struct EnhancedAppIdentity: Hashable {
+        let pid: pid_t
+        let launchTimestamp: TimeInterval?
+
+        init(app: NSRunningApplication) {
+            self.pid = app.processIdentifier
+            self.launchTimestamp = app.launchDate?.timeIntervalSinceReferenceDate
+        }
+    }
+
     private static let systemWide = AXUIElementCreateSystemWide()
-    private static var enhancedAppPIDs = Set<pid_t>()
+    private static var enhancedAppIdentities = Set<EnhancedAppIdentity>()
+    private static var terminationObserver: NSObjectProtocol?
 
     /// 支持通过标准 AXEnhancedUserInterface 暴露完整无障碍选区的浏览器与 Electron 应用前缀
     private static let enhancedAXBundlePrefixes: [String] = [
@@ -14,6 +25,28 @@ enum AXHelper {
         "com.todesktop", "com.electron", "md.obsidian",
         "notion.id", "com.larksuite", "com.bytedance.feishu"
     ]
+
+    private static func asAXUIElement(_ ref: CFTypeRef?) -> AXUIElement? {
+        guard let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
+        return (ref as! AXUIElement)
+    }
+
+    private static func installTerminationObserverIfNeeded() {
+        guard terminationObserver == nil else { return }
+        terminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+                return
+            }
+            let terminatedPID = app.processIdentifier
+            MainActor.assumeIsolated {
+                enhancedAppIdentities = enhancedAppIdentities.filter { $0.pid != terminatedPID }
+            }
+        }
+    }
 
     static func quartzPoint(from cocoaPoint: NSPoint) -> CGPoint? {
         guard let mainHeight = NSScreen.screens.first?.frame.height else { return nil }
@@ -31,11 +64,10 @@ enum AXHelper {
 
     static func focusedElement() -> AXUIElement? {
         var focusedRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-              let focusedRef else {
+        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success else {
             return nil
         }
-        return (focusedRef as! AXUIElement)
+        return asAXUIElement(focusedRef)
     }
 
     static func copyStringAttribute(_ attribute: String, from element: AXUIElement) -> String? {
@@ -48,11 +80,10 @@ enum AXHelper {
 
     static func copyParent(of element: AXUIElement) -> AXUIElement? {
         var parentRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parentRef) == .success,
-              let parentRef else {
+        guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parentRef) == .success else {
             return nil
         }
-        return (parentRef as! AXUIElement)
+        return asAXUIElement(parentRef)
     }
 
     static func extractSelectedTextWalkingUp(from startElement: AXUIElement, maxDepth: Int = 4) -> String? {
@@ -69,25 +100,27 @@ enum AXHelper {
     }
 
     static func ensureEnhancedAccessibility(for app: NSRunningApplication) {
-        let pid = app.processIdentifier
-        guard !enhancedAppPIDs.contains(pid),
+        installTerminationObserverIfNeeded()
+
+        let identity = EnhancedAppIdentity(app: app)
+        guard !enhancedAppIdentities.contains(identity),
               let bundleID = app.bundleIdentifier,
               enhancedAXBundlePrefixes.contains(where: { bundleID.localizedCaseInsensitiveContains($0) }) else {
             return
         }
 
-        if enhancedAppPIDs.count > 128 {
+        if enhancedAppIdentities.count > 128 {
             let livePIDs = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
-            enhancedAppPIDs.formIntersection(livePIDs)
-            if enhancedAppPIDs.count > 128 {
-                enhancedAppPIDs.removeAll(keepingCapacity: true)
+            enhancedAppIdentities = enhancedAppIdentities.filter { livePIDs.contains($0.pid) }
+            if enhancedAppIdentities.count > 128 {
+                enhancedAppIdentities.removeAll(keepingCapacity: true)
             }
         }
 
-        let appElement = AXUIElementCreateApplication(pid)
+        let appElement = AXUIElementCreateApplication(identity.pid)
         let status = AXUIElementSetAttributeValue(appElement, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-        if status != .apiDisabled {
-            enhancedAppPIDs.insert(pid)
+        if status == .success {
+            enhancedAppIdentities.insert(identity)
         }
     }
 }

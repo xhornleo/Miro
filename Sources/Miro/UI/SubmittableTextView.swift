@@ -66,6 +66,7 @@ struct SubmittableTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.parent = self
         guard let textView = context.coordinator.textView else { return }
         textView.onSubmit = onSubmit
         textView.onEscape = onEscape
@@ -80,28 +81,35 @@ struct SubmittableTextView: NSViewRepresentable {
         if context.coordinator.lastFocusToken != shouldFocusToken {
             context.coordinator.lastFocusToken = shouldFocusToken
             let shouldSelectAll = selectAllOnFocus
-            let focusAction: () -> Void = { [weak textView] in
+            let snapshotText = textView.string
+            let applyFocus: (_ isDelayedPass: Bool) -> Void = { [weak textView] isDelayedPass in
                 guard let textView, let window = textView.window else { return }
-                window.makeKey()
-                window.makeFirstResponder(textView)
+                let wasAlreadyFocused = (window.firstResponder === textView)
+                if !wasAlreadyFocused {
+                    window.makeKey()
+                    window.makeFirstResponder(textView)
+                }
+                guard textView.string == snapshotText else { return }
                 if shouldSelectAll && !textView.string.isEmpty {
                     textView.selectAll(nil)
-                } else {
-                    textView.setSelectedRange(NSRange(location: textView.string.count, length: 0))
+                } else if !isDelayedPass || !wasAlreadyFocused {
+                    let utf16Length = (textView.string as NSString).length
+                    textView.setSelectedRange(NSRange(location: utf16Length, length: 0))
                 }
             }
-            DispatchQueue.main.async(execute: focusAction)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: focusAction)
+            DispatchQueue.main.async { applyFocus(false) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { applyFocus(true) }
         }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: SubmittableTextView
         weak var textView: CustomInputTextView?
-        var lastFocusToken: Int = -1
+        var lastFocusToken: Int
 
         init(_ parent: SubmittableTextView) {
             self.parent = parent
+            self.lastFocusToken = parent.shouldFocusToken
         }
 
         func textDidChange(_ notification: Notification) {

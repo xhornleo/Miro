@@ -7,22 +7,35 @@ final class HoverTrackingView: NSView {
     var onHoverChanged: ((Bool) -> Void)?
     var onClicked: (() -> Void)?
 
+    private static let hitSize: CGFloat = 38
     private var trackingArea: NSTrackingArea?
+
+    private var orbHitRect: NSRect {
+        NSRect(
+            x: (bounds.width - Self.hitSize) / 2,
+            y: (bounds.height - Self.hitSize) / 2,
+            width: Self.hitSize,
+            height: Self.hitSize
+        )
+    }
+
+    private func isPointInsideOrb(_ point: NSPoint) -> Bool {
+        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        return hypot(point.x - center.x, point.y - center.y) <= Self.hitSize / 2
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = trackingArea { removeTrackingArea(existing) }
         // 只追踪中央 38x38 的实际光珠热区，忽略外围透明投影留白
-        let hitSize: CGFloat = 38
-        let hitRect = NSRect(
-            x: (bounds.width - hitSize) / 2,
-            y: (bounds.height - hitSize) / 2,
-            width: hitSize,
-            height: hitSize
-        )
-        let area = NSTrackingArea(rect: hitRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
+        let area = NSTrackingArea(rect: orbHitRect, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
         addTrackingArea(area)
         trackingArea = area
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let localPoint = convert(point, from: superview)
+        return isPointInsideOrb(localPoint) ? super.hitTest(point) : nil
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -36,6 +49,8 @@ final class HoverTrackingView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        let localPoint = convert(event.locationInWindow, from: nil)
+        guard isPointInsideOrb(localPoint) else { return }
         onClicked?()
     }
 }
@@ -129,9 +144,9 @@ final class SelectionOrbController {
 
     private func installMonitors() {
         mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            let loc = NSEvent.mouseLocation
+            MainActor.assumeIsolated {
                 guard let self else { return }
-                let loc = NSEvent.mouseLocation
                 if let panel = self.orbPanel, panel.isVisible, !panel.frame.contains(loc) {
                     self.hide()
                 }
@@ -142,18 +157,31 @@ final class SelectionOrbController {
         }
 
         mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
-            Task { @MainActor [weak self] in self?.handleGlobalMouseUp(event: event) }
+            let upLoc = NSEvent.mouseLocation
+            MainActor.assumeIsolated {
+                self?.handleGlobalMouseUp(event: event, upLoc: upLoc)
+            }
         }
 
-        dismissEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .scrollWheel, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.hide() }
+        dismissEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .scrollWheel, .rightMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // 忽略 SelectionCaptureManager 自身发出的无痕模拟 Cmd+C，避免误杀选区验真与剪贴板还原
+                if event.type == .keyDown && self.selectionManager.isSendingSyntheticCopy {
+                    return
+                }
+                self.hide()
+            }
         }
     }
 
     private func installMouseMoveMonitorIfNeeded() {
         guard mouseMoveMonitor == nil else { return }
         mouseMoveMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.handleGlobalMouseMoved() }
+            let mouse = NSEvent.mouseLocation
+            MainActor.assumeIsolated {
+                self?.handleGlobalMouseMoved(mouse: mouse)
+            }
         }
     }
 
@@ -164,7 +192,7 @@ final class SelectionOrbController {
         }
     }
 
-    private func handleGlobalMouseUp(event: NSEvent) {
+    private func handleGlobalMouseUp(event: NSEvent, upLoc: NSPoint) {
         let downLoc = mouseDownLocation
         mouseDownLocation = nil
 
@@ -174,7 +202,6 @@ final class SelectionOrbController {
         let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         guard !Self.ignoredBundleIDs.contains(frontBundle) else { return }
 
-        let upLoc = NSEvent.mouseLocation
         let dragDistance = downLoc.map { hypot(upLoc.x - $0.x, upLoc.y - $0.y) } ?? 0
         let duration = Date().timeIntervalSince(mouseDownTime)
         let isDoubleClickWord = event.clickCount == 2
@@ -190,7 +217,7 @@ final class SelectionOrbController {
 
         // 先快速拦截起点或终点直接落在滑条、滚动条、按钮等纯交互控件上的操作
         if isHitPointInteractiveControl(at: upLoc) { return }
-        if let downLoc, dragDistance >= 4, isHitPointInteractiveControl(at: downLoc) { return }
+        if let downLoc, isHitPointInteractiveControl(at: downLoc) { return }
 
         let allowSilentCopy = !Self.noSilentCopyBundleKeywords.contains {
             frontBundle.localizedCaseInsensitiveContains($0)
@@ -235,9 +262,8 @@ final class SelectionOrbController {
         return false
     }
 
-    private func handleGlobalMouseMoved() {
+    private func handleGlobalMouseMoved(mouse: NSPoint) {
         guard let panel = orbPanel, panel.isVisible else { return }
-        let mouse = NSEvent.mouseLocation
         if !orbState.isHovered && hypot(mouse.x - orbCenterLocation.x, mouse.y - orbCenterLocation.y) > 180 {
             hide()
         }

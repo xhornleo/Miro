@@ -92,6 +92,7 @@ struct PrismOrbView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var phase: Double = 0
+    @State private var isPulsing: Bool = false
 
     var body: some View {
         let isDark = colorScheme == .dark
@@ -127,17 +128,32 @@ struct PrismOrbView: View {
                 .shadow(color: isDark ? .black.opacity(0.28) : theme.primaryColor.opacity(0.18), radius: 4, y: 1.5)
 
             MiroLensMark(primaryColor: theme.primaryColor, secondaryColor: theme.secondaryColor, size: size * 0.58)
-                .scaleEffect(isActive ? 1.08 : 1.0)
-                .animation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true), value: isActive)
+                .scaleEffect(isPulsing ? 1.08 : 1.0)
         }
         .frame(width: size, height: size)
-        .onAppear { spin(active: isActive, reset: true) }
-        .onChange(of: isActive) { _, active in spin(active: active, reset: false) }
+        .onAppear { updateAnimation(active: isActive) }
+        .onChange(of: isActive) { _, active in updateAnimation(active: active) }
+        .onDisappear {
+            phase = 0
+            isPulsing = false
+        }
     }
 
-    private func spin(active: Bool, reset: Bool) {
-        withAnimation(.linear(duration: active ? 2.0 : 9.0).repeatForever(autoreverses: false)) {
-            phase = reset ? 360 : phase + 360
+    private func updateAnimation(active: Bool) {
+        if active {
+            phase = 0
+            isPulsing = false
+            withAnimation(.linear(duration: 2.0).repeatForever(autoreverses: false)) {
+                phase = 360
+            }
+            withAnimation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true)) {
+                isPulsing = true
+            }
+        } else {
+            withAnimation(.easeOut(duration: 0.24)) {
+                phase = 0
+                isPulsing = false
+            }
         }
     }
 }
@@ -171,8 +187,21 @@ struct PrismaticEdgeOverlay: View {
             }
         }
         .allowsHitTesting(false)
-        .onAppear {
-            withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) { rotation = 360 }
+        .onAppear { updateRotation(animating: isAnimating) }
+        .onChange(of: isAnimating) { _, animating in updateRotation(animating: animating) }
+        .onDisappear { rotation = 0 }
+    }
+
+    private func updateRotation(animating: Bool) {
+        if animating {
+            rotation = 0
+            withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) {
+                rotation = 360
+            }
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) {
+                rotation = 0
+            }
         }
     }
 }
@@ -229,6 +258,67 @@ struct MiniWaveIcon: View {
     }
 }
 
+/// 协调所有快捷键录制控件的互斥生命周期，确保同一时刻最多只有一个录制器活跃且关闭窗口时必然恢复全局热键
+@MainActor
+final class HotKeyRecorderCoordinator {
+    static let shared = HotKeyRecorderCoordinator()
+
+    private var activeID: UUID?
+    private var localMonitor: Any?
+    private var onStopped: (() -> Void)?
+
+    private init() {}
+
+    var isRecordingAny: Bool {
+        activeID != nil
+    }
+
+    func startRecording(
+        id: UUID,
+        onStopped: @escaping () -> Void,
+        onKeyDown: @escaping (NSEvent) -> Void
+    ) {
+        let wasAlreadyRecording = (activeID != nil)
+        if wasAlreadyRecording {
+            teardownMonitorOnly()
+        } else {
+            HotKeyManager.active?.suspendTemporarily()
+        }
+
+        activeID = id
+        self.onStopped = onStopped
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated {
+                onKeyDown(event)
+            }
+            return nil
+        }
+    }
+
+    func stopRecording(id: UUID) {
+        guard activeID == id else { return }
+        teardownMonitorOnly()
+        HotKeyManager.active?.resume()
+    }
+
+    func cancelAll() {
+        guard activeID != nil else { return }
+        teardownMonitorOnly()
+        HotKeyManager.active?.resume()
+    }
+
+    private func teardownMonitorOnly() {
+        if let monitor = localMonitor {
+            NSEvent.removeMonitor(monitor)
+            localMonitor = nil
+        }
+        let stopCallback = onStopped
+        activeID = nil
+        onStopped = nil
+        stopCallback?()
+    }
+}
+
 /// 手动录制全局快捷键的液态玻璃控件（录制期间自动挂起现有热键并检测冲突）
 struct HotKeyRecorderButton: View {
     @ObservedObject private var settings = AppSettings.shared
@@ -238,14 +328,14 @@ struct HotKeyRecorderButton: View {
     let theme: PrismAccentTheme
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var recorderID = UUID()
     @State private var isRecording = false
-    @State private var localMonitor: Any?
 
     var body: some View {
         let caps = shortcut.keycaps
         let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         Button {
-            isRecording ? stopRecording(shouldResumeHotKeys: true) : startRecording()
+            isRecording ? stopRecording() : startRecording()
         } label: {
             HStack(spacing: 4) {
                 if isRecording {
@@ -272,47 +362,47 @@ struct HotKeyRecorderButton: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .help(isRecording ? "按下带修饰键的组合键保存，按 Esc 取消" : "点击录制自定义快捷键")
-        .onDisappear { if isRecording { stopRecording(shouldResumeHotKeys: true) } }
+        .help(L10n.t(isRecording ? .pressShortcut : .shortcutsSubtitle))
+        .onDisappear { stopRecording() }
     }
 
     private func startRecording() {
-        stopRecording(shouldResumeHotKeys: false)
         onConflict?(nil)
-        HotKeyManager.active?.suspendTemporarily()
+        let id = recorderID
         isRecording = true
 
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == UInt16(kVK_Escape) {
-                stopRecording(shouldResumeHotKeys: true)
-                return nil
+        HotKeyRecorderCoordinator.shared.startRecording(
+            id: id,
+            onStopped: {
+                isRecording = false
+            },
+            onKeyDown: { event in
+                if event.keyCode == UInt16(kVK_Escape) {
+                    HotKeyRecorderCoordinator.shared.stopRecording(id: id)
+                    return
+                }
+                let carbonMods = HotKeyShortcut.carbonModifiers(from: event.modifierFlags.intersection([.command, .option, .control, .shift]))
+                guard carbonMods != 0 else {
+                    NSSound.beep()
+                    onConflict?("快捷键至少需要包含 ⌘、⌥、⌃ 或 ⇧ 修饰键")
+                    return
+                }
+                let candidate = HotKeyShortcut(keyCode: UInt32(event.keyCode), carbonModifiers: carbonMods)
+                if let conflictingShortcut, candidate == conflictingShortcut {
+                    NSSound.beep()
+                    onConflict?("该组合键 \(candidate.compactLabel) 已被另一项动作占用，请换一个")
+                    return
+                }
+                onConflict?(nil)
+                shortcut = candidate
+                HotKeyRecorderCoordinator.shared.stopRecording(id: id)
             }
-            let carbonMods = HotKeyShortcut.carbonModifiers(from: event.modifierFlags.intersection([.command, .option, .control, .shift]))
-            guard carbonMods != 0 else {
-                NSSound.beep()
-                onConflict?("快捷键至少需要包含 ⌘、⌥、⌃ 或 ⇧ 修饰键")
-                return nil
-            }
-            let candidate = HotKeyShortcut(keyCode: UInt32(event.keyCode), carbonModifiers: carbonMods)
-            if let conflictingShortcut, candidate == conflictingShortcut {
-                NSSound.beep()
-                onConflict?("该组合键 \(candidate.compactLabel) 已被另一项动作占用，请换一个")
-                return nil
-            }
-            onConflict?(nil)
-            shortcut = candidate
-            stopRecording(shouldResumeHotKeys: true)
-            return nil
-        }
+        )
     }
 
-    private func stopRecording(shouldResumeHotKeys: Bool) {
-        if let monitor = localMonitor {
-            NSEvent.removeMonitor(monitor)
-            localMonitor = nil
-        }
+    private func stopRecording() {
+        HotKeyRecorderCoordinator.shared.stopRecording(id: recorderID)
         isRecording = false
-        if shouldResumeHotKeys { HotKeyManager.active?.resume() }
     }
 }
 

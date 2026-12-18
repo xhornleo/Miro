@@ -109,22 +109,36 @@ enum L10n {
         return L10nKey.allCases.filter { dict[$0] == nil }
     }
 
-    private static let resourceBundle: Bundle = {
+    private final class BundleFinder {}
+
+    private static let resourceBundle: Bundle? = {
         let bundleName = "Miro_Miro.bundle"
-        let candidates: [URL?] = [
+        var candidates: [URL?] = []
+        #if DEBUG
+        if let override = ProcessInfo.processInfo.environment["PACKAGE_RESOURCE_BUNDLE_PATH"]
+            ?? ProcessInfo.processInfo.environment["PACKAGE_RESOURCE_BUNDLE_URL"] {
+            candidates.append(URL(fileURLWithPath: override).appendingPathComponent(bundleName))
+        }
+        #endif
+        let classBundle = Bundle(for: BundleFinder.self)
+        candidates.append(contentsOf: [
             Bundle.main.resourceURL?.appendingPathComponent(bundleName),
+            classBundle.resourceURL?.appendingPathComponent(bundleName),
+            classBundle.bundleURL.appendingPathComponent(bundleName),
+            classBundle.bundleURL.deletingLastPathComponent().appendingPathComponent(bundleName),
             Bundle.main.bundleURL.appendingPathComponent(bundleName),
             Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/\(bundleName)")
-        ]
+        ])
         for case let url? in candidates {
             if let bundle = Bundle(url: url) {
                 return bundle
             }
         }
-        return Bundle.module
+        return nil
     }()
 
     private static let tables: [AppLanguage: [L10nKey: String]] = {
+        guard let resourceBundle else { return [:] }
         var loaded: [AppLanguage: [L10nKey: String]] = [:]
         for lang in AppLanguage.concreteLanguages {
             guard let url = resourceBundle.url(

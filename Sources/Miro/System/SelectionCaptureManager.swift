@@ -11,6 +11,20 @@ enum SelectionCaptureResult {
 
 @MainActor
 final class SelectionCaptureManager {
+    private struct PendingPasteboardRestore {
+        let generation: UInt64
+        let beforeCount: Int
+        let snapshot: [[NSPasteboard.PasteboardType: Data]]
+    }
+
+    private(set) var isSendingSyntheticCopy = false
+
+    private var isProbingSilentCopy = false
+    private var probeGeneration: UInt64 = 0
+    private var syntheticCopyResetTask: Task<Void, Never>?
+    private var deferredRestoreWorkItem: DispatchWorkItem?
+    private var pendingRestore: PendingPasteboardRestore?
+
     nonisolated static func hasAccessibilityPermission(prompt: Bool = false) -> Bool {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt] as CFDictionary
         return AXIsProcessTrustedWithOptions(options)
@@ -32,7 +46,7 @@ final class SelectionCaptureManager {
         if let axText = readSelectedTextViaAccessibility(at: nil), !axText.isEmpty {
             return .captured(axText)
         }
-        if let copiedText = await probeSelectedTextViaSilentCopy(initialDelayMs: 55), !copiedText.isEmpty {
+        if let copiedText = await probeSelectedTextViaSilentCopy(initialDelayMs: 70), !copiedText.isEmpty {
             return .captured(copiedText)
         }
         return clipboardFallbackResult(needsPermission: false)
@@ -79,20 +93,36 @@ final class SelectionCaptureManager {
     // MARK: - 无痕模拟 Cmd+C 探测（快照 -> 复制 -> 校验 changeCount -> 按需还原）
 
     private func probeSelectedTextViaSilentCopy(initialDelayMs: Int) async -> String? {
+        guard !isProbingSilentCopy else { return nil }
+        isProbingSilentCopy = true
+        defer { isProbingSilentCopy = false }
+
         if initialDelayMs > 0 {
             try? await Task.sleep(for: .milliseconds(initialDelayMs))
             guard !Task.isCancelled else { return nil }
         }
 
         let pb = NSPasteboard.general
+        // 若上一轮被取消的探测尚未完成宽限还原且剪贴板已被其迟到的 Cmd+C 写入，先立即还原原剪贴板
+        flushPendingRestoreIfNeeded(pb)
+
+        probeGeneration &+= 1
+        let currentGeneration = probeGeneration
         let snapshot = snapshotPasteboard(pb)
         let beforeCount = pb.changeCount
 
+        isSendingSyntheticCopy = true
+        syntheticCopyResetTask?.cancel()
         sendCommandC()
+        syntheticCopyResetTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(45))
+            guard !Task.isCancelled, let self else { return }
+            self.isSendingSyntheticCopy = false
+        }
 
         var captured: String?
-        for _ in 0..<18 {
-            try? await Task.sleep(for: .milliseconds(12))
+        for _ in 0..<15 {
+            try? await Task.sleep(for: .milliseconds(16))
             if pb.changeCount != beforeCount {
                 captured = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines)
                 break
@@ -102,12 +132,55 @@ final class SelectionCaptureManager {
 
         if pb.changeCount != beforeCount {
             restorePasteboard(pb, snapshot: snapshot)
+        } else {
+            // Cmd+C 已发出但尚未落地（中途被取消或慢应用延迟），宽限窗口后兜底还原，避免剪贴板被污染
+            scheduleDeferredRestore(generation: currentGeneration, beforeCount: beforeCount, snapshot: snapshot)
         }
 
         guard !Task.isCancelled, let captured, !captured.isEmpty, captured.count <= 8000 else {
             return nil
         }
         return captured
+    }
+
+    private func flushPendingRestoreIfNeeded(_ pb: NSPasteboard) {
+        deferredRestoreWorkItem?.cancel()
+        deferredRestoreWorkItem = nil
+        if let pending = pendingRestore {
+            pendingRestore = nil
+            if pb.changeCount != pending.beforeCount {
+                restorePasteboard(pb, snapshot: pending.snapshot)
+            }
+        }
+    }
+
+    private func scheduleDeferredRestore(
+        generation: UInt64,
+        beforeCount: Int,
+        snapshot: [[NSPasteboard.PasteboardType: Data]]
+    ) {
+        deferredRestoreWorkItem?.cancel()
+        pendingRestore = PendingPasteboardRestore(
+            generation: generation,
+            beforeCount: beforeCount,
+            snapshot: snapshot
+        )
+        let workItem = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self,
+                      self.probeGeneration == generation,
+                      let pending = self.pendingRestore,
+                      pending.generation == generation else { return }
+                self.pendingRestore = nil
+                self.deferredRestoreWorkItem = nil
+                let pb = NSPasteboard.general
+                if pb.changeCount != pending.beforeCount {
+                    self.restorePasteboard(pb, snapshot: pending.snapshot)
+                }
+            }
+        }
+        deferredRestoreWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: workItem)
     }
 
     private func clipboardFallbackResult(needsPermission: Bool) -> SelectionCaptureResult {

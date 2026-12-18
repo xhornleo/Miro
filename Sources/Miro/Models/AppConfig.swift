@@ -221,6 +221,8 @@ enum SelectedEngine: Codable, Equatable, Hashable {
     case custom(UUID)
 }
 
+typealias TranslationEngine = SelectedEngine
+
 struct CustomModelConfig: Identifiable, Codable, Equatable, Hashable {
     var id: UUID = UUID()
     var name: String
@@ -364,12 +366,14 @@ final class AppSettings: ObservableObject {
 
     /// 用户手动切换目标语言时调用：记忆住用户选择，后续启动不再自动读取系统语言
     func setUserTargetLanguage(_ language: TargetLanguage) {
-        if language == .auto {
-            hasUserCustomizedTargetLanguage = false
-            targetLanguage = TargetLanguage.systemPreferred()
-        } else {
-            hasUserCustomizedTargetLanguage = true
-            targetLanguage = language
+        performBatchUpdate {
+            if language == .auto {
+                hasUserCustomizedTargetLanguage = false
+                targetLanguage = TargetLanguage.systemPreferred()
+            } else {
+                hasUserCustomizedTargetLanguage = true
+                targetLanguage = language
+            }
         }
     }
 
@@ -396,8 +400,18 @@ final class AppSettings: ObservableObject {
     }
 
     func resetHotKeysToDefault() {
-        togglePanelShortcut = .defaultTogglePanel
-        selectionTranslateShortcut = .defaultSelectionTranslate
+        performBatchUpdate {
+            togglePanelShortcut = .defaultTogglePanel
+            selectionTranslateShortcut = .defaultSelectionTranslate
+        }
+    }
+
+    private func performBatchUpdate(_ updates: () -> Void) {
+        let wasLoading = isLoading
+        isLoading = true
+        updates()
+        isLoading = wasLoading
+        save()
     }
 
     private func load() {

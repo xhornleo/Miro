@@ -92,7 +92,8 @@ if [[ -n "$SIGN_IDENTITY" ]]; then
     codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP_BUNDLE"
 else
     echo "    Fallback to ad-hoc signing"
-    codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+    codesign --force --sign - "$APP_BUNDLE/Contents/Resources/${APP_NAME}_${APP_NAME}.bundle"
+    codesign --force --sign - "$APP_BUNDLE"
 fi
 
 codesign --verify --strict --verbose=2 "$APP_BUNDLE"

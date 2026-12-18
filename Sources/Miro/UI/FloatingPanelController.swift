@@ -32,8 +32,9 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private let panelState = PanelUIState()
     private var panel: LiquidGlassPanel?
     private var hostingView: NSHostingView<TranslatorPopoverView>?
-    private var globalClickMonitor: Any?
+    nonisolated(unsafe) private var globalClickMonitor: Any?
     private var visibilityGeneration: UInt64 = 0
+    private var isHiding: Bool = false
 
     private let panelWidth: CGFloat = 532
     private let horizontalShadowInset: CGFloat = 42
@@ -55,8 +56,21 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    deinit {
+        if let monitor = globalClickMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+    }
+
     var isVisible: Bool {
-        panel?.isVisible ?? false
+        panel?.isVisible == true && !isHiding
+    }
+
+    private var hasExpandedStageContent: Bool {
+        !viewModel.translatedText.isEmpty
+            || viewModel.errorMessage != nil
+            || viewModel.isTranslating
+            || !viewModel.dictionaryEntries.isEmpty
     }
 
     func showNearCursorAndTranslate(text: String, showAccessibilityHint: Bool = false) {
@@ -69,15 +83,14 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
     /// 快捷键唤出或隐藏面板；唤出时始终自动聚焦到输入框（方便直接盲打）
     func toggleQuickLookup() {
-        if let panel, panel.isVisible {
+        if let panel, panel.isVisible && !isHiding {
             hide()
             return
         }
         ensurePanel()
         viewModel.accessibilityHintVisible = false
         positionPanel(preferNearCursor: false)
-        let hasExistingResult = !viewModel.translatedText.isEmpty || viewModel.errorMessage != nil
-        presentPanel(focusInput: true, expandSourceForEditing: hasExistingResult)
+        presentPanel(focusInput: true, expandSourceForEditing: hasExpandedStageContent)
     }
 
     func showQuickLookupWithText(_ text: String, focusInput: Bool = true, showAccessibilityHint: Bool = false) {
@@ -97,13 +110,13 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             positionPanel(preferNearCursor: false)
         }
         viewModel.accessibilityHintVisible = false
-        let hasExistingResult = !viewModel.translatedText.isEmpty || viewModel.errorMessage != nil
-        presentPanel(focusInput: !hasExistingResult, expandSourceForEditing: false)
+        presentPanel(focusInput: !hasExpandedStageContent, expandSourceForEditing: false)
     }
 
     func hide() {
         removeOutsideClickMonitor()
-        guard let panel, panel.isVisible else { return }
+        guard let panel, panel.isVisible, !isHiding else { return }
+        isHiding = true
         visibilityGeneration &+= 1
         let expectedGen = visibilityGeneration
 
@@ -114,6 +127,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         } completionHandler: { [weak self, weak panel] in
             Task { @MainActor in
                 guard let self, self.visibilityGeneration == expectedGen else { return }
+                self.isHiding = false
                 panel?.orderOut(nil)
                 panel?.alphaValue = 1
             }
@@ -163,9 +177,12 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
 
     private func resizePanelKeepingTopEdge(toHeight rawHeight: CGFloat) {
-        let targetHeight = min(max(ceil(rawHeight), 130), 660)
         DispatchQueue.main.async { [weak self] in
             guard let self, let panel = self.panel else { return }
+            let visible = (panel.screen ?? NSScreen.main)?.visibleFrame
+            let maxHeight: CGFloat = visible.map { min(max($0.height - 24, 660), 780) } ?? 780
+            let targetHeight = min(max(ceil(rawHeight), 130), maxHeight)
+
             let currentFrame = panel.frame
             guard abs(currentFrame.height - targetHeight) > 1 else { return }
 
@@ -174,36 +191,57 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             nextFrame.origin.y = currentFrame.maxY - targetHeight
             nextFrame.size.height = targetHeight
 
-            if let visible = (panel.screen ?? NSScreen.main)?.visibleFrame {
-                let padding: CGFloat = 10
-                if nextFrame.minY < visible.minY + padding {
-                    nextFrame.origin.y = visible.minY + padding
+            if let visible {
+                let minAllowedY = visible.minY - self.verticalShadowInset + 10
+                let maxAllowedTopY = visible.maxY + self.verticalShadowInset - 10
+                if nextFrame.minY < minAllowedY {
+                    nextFrame.origin.y = minAllowedY
+                }
+                if nextFrame.maxY > maxAllowedTopY {
+                    nextFrame.origin.y = maxAllowedTopY - nextFrame.size.height
+                }
+                if nextFrame.minY < minAllowedY {
+                    nextFrame.origin.y = minAllowedY
                 }
             }
-            panel.setFrame(nextFrame, display: true, animate: panel.isVisible)
+
+            if panel.isVisible {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.12
+                    ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    panel.animator().setFrame(nextFrame, display: true)
+                }
+            } else {
+                panel.setFrame(nextFrame, display: true, animate: false)
+            }
         }
     }
 
     private func presentPanel(focusInput: Bool, expandSourceForEditing: Bool) {
         guard let panel else { return }
+        let wasActivelyVisible = panel.isVisible && !isHiding
+        isHiding = false
         visibilityGeneration &+= 1
+        let expectedGen = visibilityGeneration
 
-        let wasVisible = panel.isVisible
-        if !wasVisible { panel.alphaValue = 0 }
+        if !panel.isVisible { panel.alphaValue = 0 }
 
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
 
         if focusInput {
-            if expandSourceForEditing {
-                panelState.forceEditSourceToken += 1
-            } else {
-                panelState.focusToken += 1
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.visibilityGeneration == expectedGen else { return }
+                if expandSourceForEditing {
+                    self.panelState.forceEditSourceToken += 1
+                } else {
+                    self.panelState.focusToken += 1
+                }
             }
         }
 
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = wasVisible ? 0.08 : 0.18
+            ctx.duration = wasActivelyVisible ? 0.08 : 0.18
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1
         }
@@ -253,9 +291,15 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) {
         guard !panelState.isPinned else { return }
+        let gen = visibilityGeneration
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
-            guard let self, !self.panelState.isPinned, let panel = self.panel, panel.isVisible else { return }
+            guard let self,
+                  self.visibilityGeneration == gen,
+                  !self.isHiding,
+                  !self.panelState.isPinned,
+                  let panel = self.panel,
+                  panel.isVisible else { return }
             if !NSApp.isActive {
                 self.hide()
             }

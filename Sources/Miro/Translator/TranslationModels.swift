@@ -14,6 +14,7 @@ struct TranslationResult: Equatable, Sendable {
     var dictionaryEntries: [DictionaryEntry] = []
     var engineLabel: String
     var latencyMs: Int?
+    var isFallback: Bool = false
 }
 
 enum TranslationError: LocalizedError {
@@ -36,7 +37,7 @@ enum TranslationError: LocalizedError {
 
 enum TranslatorSessionFactory {
     static func makePersistentSession(requestTimeout: TimeInterval, resourceTimeout: TimeInterval) -> URLSession {
-        let config = URLSessionConfiguration.default
+        let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.httpMaximumConnectionsPerHost = 6
@@ -81,7 +82,9 @@ enum PartOfSpeechNormalizer {
 }
 
 enum LanguageDetector {
-    private static let recognizerLock = NSLock()
+    private static let maxDetectionSampleLength = 512
+    private static let cjkLock = NSLock()
+    private static let multiLock = NSLock()
     private static let cjkConstraints: [NLLanguage] = [.simplifiedChinese, .traditionalChinese]
     private static let multiConstraints: [NLLanguage] = [
         .english, .french, .german, .spanish, .portuguese, .italian,
@@ -121,11 +124,12 @@ enum LanguageDetector {
 
     private static func withRecognizer<T>(
         _ recognizer: NLLanguageRecognizer,
+        lock: NSLock,
         constraints: [NLLanguage],
         text: String,
         body: (NLLanguageRecognizer) -> T
     ) -> T {
-        recognizerLock.withLock {
+        lock.withLock {
             recognizer.reset()
             if recognizer.languageConstraints.isEmpty { recognizer.languageConstraints = constraints }
             recognizer.processString(text)
@@ -137,11 +141,14 @@ enum LanguageDetector {
     static func detectLanguage(for text: String) -> TargetLanguage {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .en }
+        let sample = trimmed.count > maxDetectionSampleLength
+            ? String(trimmed.prefix(maxDetectionSampleLength))
+            : trimmed
 
         var cjk = 0, kana = 0, hangul = 0, cyrillic = 0, arabic = 0, latinWords = 0
         var inLatin = false
 
-        for scalar in trimmed.unicodeScalars {
+        for scalar in sample.unicodeScalars {
             switch scalar.value {
             case 0x3040...0x309F, 0x30A0...0x30FF, 0x31F0...0x31FF: kana += 1; inLatin = false
             case 0xAC00...0xD7AF, 0x1100...0x11FF, 0x3130...0x318F: hangul += 1; inLatin = false
@@ -160,11 +167,11 @@ enum LanguageDetector {
         if arabic >= 2 && arabic >= latinWords { return .ar }
 
         if cjk > 0 && (latinWords == 0 || Double(cjk) * 1.15 >= Double(latinWords)) {
-            let dom = withRecognizer(cjkRecognizer, constraints: cjkConstraints, text: trimmed) { $0.dominantLanguage }
+            let dom = withRecognizer(cjkRecognizer, lock: cjkLock, constraints: cjkConstraints, text: sample) { $0.dominantLanguage }
             return dom == .traditionalChinese ? .zhTW : .zhCN
         }
 
-        let hypotheses = withRecognizer(multiRecognizer, constraints: multiConstraints, text: trimmed) {
+        let hypotheses = withRecognizer(multiRecognizer, lock: multiLock, constraints: multiConstraints, text: sample) {
             $0.languageHypotheses(withMaximum: 2)
         }
         if let (topLang, confidence) = hypotheses.max(by: { $0.value < $1.value }) {

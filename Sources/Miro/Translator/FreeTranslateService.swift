@@ -1,7 +1,7 @@
 import Foundation
 
 actor FreeTranslateService {
-    private static let maxChunkConcurrency = 4
+    private static let maxChunkConcurrency = 2
     private static let googleUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     private static let sentenceSeparators: Set<Character> = ["。", "！", "？", ".", "!", "?", "；", ";", "，", ","]
     private static let twoLetterLangPrefixes: Set<String> = [
@@ -9,6 +9,10 @@ actor FreeTranslateService {
     ]
 
     private let session = TranslatorSessionFactory.makePersistentSession(requestTimeout: 10, resourceTimeout: 25)
+
+    deinit {
+        session.invalidateAndCancel()
+    }
 
     func translate(
         text: String,
@@ -31,7 +35,12 @@ actor FreeTranslateService {
             do {
                 return try await translateWithGoogleChunked(text: trimmed, source: source, resolvedTarget: resolvedTarget, startedAt: startedAt, timeout: 5.0)
             } catch {
-                return try await translateWithMyMemoryChunked(text: trimmed, source: source, resolvedTarget: resolvedTarget, startedAt: startedAt)
+                if error is CancellationError || Task.isCancelled || (error as? URLError)?.code == .cancelled {
+                    throw error
+                }
+                var fallback = try await translateWithMyMemoryChunked(text: trimmed, source: source, resolvedTarget: resolvedTarget, startedAt: startedAt)
+                fallback.isFallback = true
+                return fallback
             }
         }
     }

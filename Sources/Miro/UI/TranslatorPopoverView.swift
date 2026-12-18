@@ -78,11 +78,15 @@ struct TranslatorPopoverView: View {
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: isEditingSource)
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: viewModel.translatedText.isEmpty)
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: viewModel.accessibilityHintVisible)
-        .onChange(of: viewModel.sourceText) { _, newValue in if newValue.isEmpty { isEditingSource = false } }
+        .onChange(of: viewModel.sourceText) { _, newValue in
+            if newValue.isEmpty && !isExpandedStage {
+                isEditingSource = false
+            }
+        }
         .onChange(of: panelState.forceEditSourceToken) { _, _ in
             activeDrawer = nil
             if isExpandedStage { isEditingSource = true }
-            panelState.focusToken += 1
+            DispatchQueue.main.async { panelState.focusToken += 1 }
         }
     }
 
@@ -95,7 +99,7 @@ struct TranslatorPopoverView: View {
     private func submitTranslation() {
         activeDrawer = nil
         isEditingSource = false
-        viewModel.translate()
+        viewModel.translate(bypassCache: true)
     }
 
     // MARK: - 态一：极光输入光柱
@@ -119,16 +123,16 @@ struct TranslatorPopoverView: View {
                     Button(action: submitTranslation) {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(submitButtonForeground)
                             .frame(width: 28, height: 28)
                             .background(Circle().fill(LinearGradient(
-                                colors: [theme.primaryColor, theme.secondaryColor],
+                                colors: submitButtonGradientColors,
                                 startPoint: .topLeading, endPoint: .bottomTrailing
                             )))
                     }
                     .buttonStyle(.plain)
                     .transition(.scale.combined(with: .opacity))
-                    .help("回车翻译")
+                    .help(L10n.t(.translateAction))
                 }
 
                 Button { toggleDrawer(.engine) } label: {
@@ -142,12 +146,12 @@ struct TranslatorPopoverView: View {
                         ))
                 }
                 .buttonStyle(.plain)
-                .help("切换翻译引擎")
+                .help(L10n.t(.tooltipSwitchEngine))
 
                 orbitIconButton(
                     systemName: "slider.horizontal.3", size: 12, weight: .medium,
                     tint: colorScheme == .light ? Color.primary.opacity(0.68) : Color.secondary,
-                    help: "偏好设置", action: onOpenSettings
+                    help: L10n.t(.tooltipSettings), action: onOpenSettings
                 )
             }
         }
@@ -169,18 +173,34 @@ struct TranslatorPopoverView: View {
         )
     }
 
+    private var submitButtonForeground: Color {
+        if theme == .monochrome {
+            return colorScheme == .dark ? Color.black.opacity(0.88) : .white
+        }
+        return .white
+    }
+
+    private var submitButtonGradientColors: [Color] {
+        if theme == .monochrome {
+            return colorScheme == .dark
+                ? [Color.white.opacity(0.88), Color.white.opacity(0.68)]
+                : [Color.black.opacity(0.82), Color.black.opacity(0.62)]
+        }
+        return [theme.primaryColor, theme.secondaryColor]
+    }
+
     // MARK: - 岛 1：顶部控制条
 
     private var orbitTopBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 0) {
-                orbitSegmentButton(leading: 11, trailing: 8, help: "切换翻译引擎", action: { toggleDrawer(.engine) }) {
+                orbitSegmentButton(leading: 11, trailing: 8, help: L10n.t(.tooltipSwitchEngine), action: { toggleDrawer(.engine) }) {
                     engineLabel(spacing: 6, textColor: activeDrawer == .engine ? theme.primaryColor : .primary.opacity(0.88))
                 }
 
                 Text("·").font(.system(size: 12, weight: .bold)).foregroundStyle(.quaternary)
 
-                orbitSegmentButton(leading: 8, trailing: 5, help: "切换源语言", action: { toggleDrawer(.sourceLanguage) }) {
+                orbitSegmentButton(leading: 8, trailing: 5, help: L10n.t(.tooltipSwitchSource), action: { toggleDrawer(.sourceLanguage) }) {
                     Text(shortSourceLabel)
                         .font(.system(size: 11.5, weight: settings.sourceLanguage == .auto ? .regular : .medium))
                         .foregroundStyle(activeDrawer == .sourceLanguage ? theme.primaryColor : .secondary)
@@ -199,9 +219,9 @@ struct TranslatorPopoverView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("快速交换源语言与目标语言")
+                .help(L10n.t(.tooltipSwapLanguages))
 
-                orbitSegmentButton(leading: 5, trailing: 11, help: "切换目标语言", action: { toggleDrawer(.targetLanguage) }) {
+                orbitSegmentButton(leading: 5, trailing: 11, help: L10n.t(.tooltipSwitchTarget), action: { toggleDrawer(.targetLanguage) }) {
                     Text(viewModel.resolvedTargetLanguage.shortLabel)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(activeDrawer == .targetLanguage ? theme.primaryColor : .primary.opacity(0.9))
@@ -215,12 +235,12 @@ struct TranslatorPopoverView: View {
                 orbitIconButton(
                     systemName: panelState.isPinned ? "pin.fill" : "pin", size: 10.5, weight: .semibold,
                     tint: panelState.isPinned ? theme.primaryColor : .secondary,
-                    help: panelState.isPinned ? "取消置顶" : "固定置顶"
+                    help: L10n.t(panelState.isPinned ? .tooltipUnpin : .tooltipPin)
                 ) {
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.8)) { panelState.isPinned.toggle() }
                 }
-                orbitIconButton(systemName: "slider.horizontal.3", size: 10.5, weight: .semibold, tint: .secondary, help: "偏好设置", action: onOpenSettings)
-                orbitIconButton(systemName: "xmark", size: 9.5, weight: .bold, tint: .secondary, help: "关闭 (Esc)", action: onClose)
+                orbitIconButton(systemName: "slider.horizontal.3", size: 10.5, weight: .semibold, tint: .secondary, help: L10n.t(.tooltipSettings), action: onOpenSettings)
+                orbitIconButton(systemName: "xmark", size: 9.5, weight: .bold, tint: .secondary, help: L10n.t(.tooltipClose), action: onClose)
             }
             .padding(.horizontal, 4)
             .glassCapsuleSurface(glassStyle, border: hairlineStrokeColor)
@@ -312,10 +332,7 @@ struct TranslatorPopoverView: View {
         FlowChipsLayout(spacing: 6) {
             ForEach(TargetLanguage.allCases) { lang in
                 let selected: Bool = isTarget
-                    ? ((lang == .auto && !settings.hasUserCustomizedTargetLanguage)
-                        || (lang != .auto && settings.hasUserCustomizedTargetLanguage && settings.targetLanguage == lang)
-                        || (lang == settings.targetLanguage && !settings.hasUserCustomizedTargetLanguage && lang != .auto))
-                        && (lang != .auto || !settings.hasUserCustomizedTargetLanguage)
+                    ? (settings.hasUserCustomizedTargetLanguage ? (lang == settings.targetLanguage) : (lang == .auto))
                     : (settings.sourceLanguage == lang)
                 pickerChip(title: lang.localizedDisplayName, selected: selected, accent: theme.primaryColor) {
                     if isTarget { viewModel.selectTargetLanguage(lang) } else { viewModel.selectSourceLanguage(lang) }
@@ -417,9 +434,10 @@ struct TranslatorPopoverView: View {
                     Text(L10n.t(.editHints)).font(.system(size: 10.5)).foregroundStyle(.tertiary)
                     Spacer()
                     Button(L10n.t(.clear)) {
+                        activeDrawer = nil
                         viewModel.clear()
                         isEditingSource = false
-                        panelState.focusToken += 1
+                        DispatchQueue.main.async { panelState.focusToken += 1 }
                     }
                     .buttonStyle(LucidButtonStyle(variant: .subtle, compact: true))
 
@@ -441,9 +459,9 @@ struct TranslatorPopoverView: View {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     isEditingSource = true
-                    panelState.focusToken += 1
+                    DispatchQueue.main.async { panelState.focusToken += 1 }
                 }
-                .help("点击编辑原文，回车重新翻译")
+                .help(L10n.t(.tooltipClickEdit))
         }
     }
 
@@ -503,7 +521,7 @@ struct TranslatorPopoverView: View {
                         ForEach(entry.meanings, id: \.self) { meaning in
                             let isHovered = hoveredDictWord == meaning
                             Button {
-                                viewModel.copySnippet(meaning, side: .target, toast: "已复制「\(meaning)」")
+                                viewModel.copySnippet(meaning, side: .target)
                             } label: {
                                 Text(meaning)
                                     .font(.system(size: 12.5))
@@ -521,7 +539,7 @@ struct TranslatorPopoverView: View {
                             }
                             .buttonStyle(.plain)
                             .onHover { hoveredDictWord = $0 ? meaning : nil }
-                            .help("点击复制该释义")
+                            .help(L10n.t(.tooltipCopyTarget))
                         }
                     }
                 }
@@ -554,7 +572,12 @@ struct TranslatorPopoverView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .glassCapsuleSurface(glassStyle.tint(.orange.opacity(0.14)), border: hairlineStrokeColor)
+        .glassCapsuleSurface(glassStyle, border: Color.orange.opacity(colorScheme == .dark ? 0.32 : 0.28))
+        .overlay(
+            Capsule()
+                .fill(Color.orange.opacity(colorScheme == .dark ? 0.12 : 0.07))
+                .allowsHitTesting(false)
+        )
     }
 }
 

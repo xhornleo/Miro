@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct WindowPresentationRouter: Sendable, Equatable {
@@ -49,6 +50,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeyManager: HotKeyManager?
     private var selectionManager: SelectionCaptureManager?
     private var selectionOrbController: SelectionOrbController?
+    private var hiddenPrefsMenuItem: NSMenuItem?
+    private var hiddenQuitMenuItem: NSMenuItem?
+    private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 单实例互斥：若已有 Miro 进程在运行，唤醒已有实例并退出当前重复进程
@@ -62,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusBarItem()
         setupControllers()
         observeReopenNotification()
+        observeLanguageChanges()
 
         // 首次安装启动时轻柔展示一次空态极光搜索胶囊；此后每次启动均静默驻留状态栏
         if !settings.hasLaunchedBefore {
@@ -281,6 +286,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
+    private func observeLanguageChanges() {
+        settings.$appLanguage
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.refreshLocalizedChrome()
+            }
+            .store(in: &cancellables)
+    }
+
+    private func refreshLocalizedChrome() {
+        statusItem?.button?.toolTip = L10n.t(.menuTooltip)
+        hiddenPrefsMenuItem?.title = L10n.t(.menuPreferences)
+        hiddenQuitMenuItem?.title = L10n.t(.menuQuit)
+    }
+
     // MARK: - Hidden Main Menu (Cmd+C/V/X/A/Z, Cmd+,, Cmd+W, Cmd+Q)
 
     private func setupHiddenMainMenu() {
@@ -289,11 +309,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
-        let prefsItem = NSMenuItem(title: "偏好设置…", action: #selector(openSettings), keyEquivalent: ",")
+        let prefsItem = NSMenuItem(title: L10n.t(.menuPreferences), action: #selector(openSettings), keyEquivalent: ",")
         prefsItem.target = self
         appMenu.addItem(prefsItem)
+        hiddenPrefsMenuItem = prefsItem
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "退出 Miro", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L10n.t(.menuQuit), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(quitItem)
+        hiddenQuitMenuItem = quitItem
         appMenuItem.submenu = appMenu
 
         let editMenuItem = NSMenuItem()

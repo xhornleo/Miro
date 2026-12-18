@@ -151,6 +151,293 @@ final class MiroCoreTests: XCTestCase {
         XCTAssertNotEqual(zhFree, enFree)
         XCTAssertNotEqual(jaFree, enFree)
         XCTAssertNotEqual(enFree, L10nKey.freeTranslate.rawValue)
+
+        // 确认 .system 及全部 8 种具体语言通过安全 resourceBundle 加载均无缺失键，且所有 tooltip 键均已真实本地化
+        XCTAssertTrue(L10n.missingKeys(for: .system).isEmpty)
+        let tooltipKeys: [L10nKey] = [
+            .tooltipPin, .tooltipUnpin, .tooltipSettings, .tooltipClose,
+            .tooltipSwitchEngine, .tooltipSwitchSource, .tooltipSwitchTarget, .tooltipSwapLanguages,
+            .tooltipClickEdit, .tooltipCopySource, .tooltipCopyTarget, .tooltipSpeakSource, .tooltipSpeakTarget
+        ]
+        for language in AppLanguage.concreteLanguages {
+            for key in tooltipKeys {
+                let value = L10n.text(key, language: language)
+                XCTAssertNotEqual(
+                    value,
+                    key.rawValue,
+                    "Tooltip key \(key.rawValue) fell back to rawValue for \(language.rawValue)"
+                )
+            }
+        }
+    }
+
+    // MARK: - 翻译 LRU 缓存大小上限与边界测试
+
+    func testTranslationLRUCacheEnforcesSizeCeilingAndEvictsNormally() {
+        var cache = TranslationLRUCache(capacity: 2)
+
+        func makeResult(_ text: String) -> TranslationResult {
+            TranslationResult(
+                translatedText: text,
+                detectedSourceLanguage: "EN",
+                resolvedTargetLanguage: .zhCN,
+                dictionaryEntries: [],
+                engineLabel: "Google 翻译",
+                latencyMs: 60
+            )
+        }
+
+        // 恰好命中上限（4000 原文字符 / 8000 译文字符）允许写入缓存
+        let exactSourceKey = TranslationCacheKey(
+            engine: .free,
+            sourceLanguage: .en,
+            targetLanguage: .zhCN,
+            sourceText: String(repeating: "a", count: TranslationLRUCache.maxSourceTextLength)
+        )
+        let exactTranslatedResult = makeResult(String(repeating: "译", count: TranslationLRUCache.maxTranslatedTextLength))
+        cache.insert(exactTranslatedResult, for: exactSourceKey)
+        XCTAssertEqual(cache.count, 1)
+        XCTAssertEqual(cache.value(for: exactSourceKey)?.translatedText.count, TranslationLRUCache.maxTranslatedTextLength)
+
+        // 原文超过 4000 字符应直接跳过，不写入也不触发淘汰
+        let oversizedSourceKey = TranslationCacheKey(
+            engine: .free,
+            sourceLanguage: .en,
+            targetLanguage: .zhCN,
+            sourceText: String(repeating: "b", count: TranslationLRUCache.maxSourceTextLength + 1)
+        )
+        cache.insert(makeResult("短译文"), for: oversizedSourceKey)
+        XCTAssertEqual(cache.count, 1)
+        XCTAssertNil(cache.value(for: oversizedSourceKey))
+
+        // 译文超过 8000 字符应直接跳过，不写入也不触发淘汰
+        let normalKey = TranslationCacheKey(engine: .free, sourceLanguage: .en, targetLanguage: .zhCN, sourceText: "normal")
+        let oversizedTargetResult = makeResult(String(repeating: "长", count: TranslationLRUCache.maxTranslatedTextLength + 1))
+        cache.insert(oversizedTargetResult, for: normalKey)
+        XCTAssertEqual(cache.count, 1)
+        XCTAssertNil(cache.value(for: normalKey))
+
+        // 正常条目仍按容量上限与 LRU 策略缓存与淘汰
+        cache.insert(makeResult("正常译文"), for: normalKey)
+        XCTAssertEqual(cache.count, 2)
+        // 访问 exactSourceKey 使其成为最新，再插入第三个正常条目时应淘汰 normalKey
+        XCTAssertNotNil(cache.value(for: exactSourceKey))
+        let thirdKey = TranslationCacheKey(engine: .free, sourceLanguage: .en, targetLanguage: .zhCN, sourceText: "third")
+        cache.insert(makeResult("第三条"), for: thirdKey)
+        XCTAssertEqual(cache.count, 2)
+        XCTAssertNil(cache.value(for: normalKey))
+        XCTAssertNotNil(cache.value(for: exactSourceKey))
+        XCTAssertEqual(cache.value(for: thirdKey)?.translatedText, "第三条")
+    }
+
+    // MARK: - TranslationViewModel 缓存键隔离、状态复位与语种标签回归测试
+
+    @MainActor
+    func testTranslationViewModelCacheKeyDistinguishesSourceModeAndCustomModelMetadata() {
+        let settings = AppSettings.shared
+        let configURL = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first!
+            .appendingPathComponent("Miro/config.json")
+        let originalConfigData = try? Data(contentsOf: configURL)
+        let savedEngine = settings.selectedEngine
+        let savedFreeProvider = settings.freeProvider
+        let savedSource = settings.sourceLanguage
+        let savedTarget = settings.targetLanguage
+        let savedCustomized = settings.hasUserCustomizedTargetLanguage
+        let savedModels = settings.customModels
+        defer {
+            settings.customModels = savedModels
+            settings.selectedEngine = savedEngine
+            settings.freeProvider = savedFreeProvider
+            settings.sourceLanguage = savedSource
+            settings.targetLanguage = savedTarget
+            settings.hasUserCustomizedTargetLanguage = savedCustomized
+            if let originalConfigData {
+                try? originalConfigData.write(to: configURL, options: .atomic)
+            }
+        }
+
+        let vm = TranslationViewModel(settings: settings)
+        vm.clearCache()
+
+        // 1. .auto 与显式源语种必须生成不同缓存键
+        let autoKey = vm.makeCacheKey(
+            for: "Hello",
+            engine: .free,
+            sourceLanguage: .en,
+            targetLanguage: .zhCN,
+            requestedSource: .auto
+        )
+        let explicitKey = vm.makeCacheKey(
+            for: "Hello",
+            engine: .free,
+            sourceLanguage: .en,
+            targetLanguage: .zhCN,
+            requestedSource: .en
+        )
+        XCTAssertNotEqual(autoKey, explicitKey)
+        XCTAssertNotEqual(autoKey.variant, explicitKey.variant)
+
+        // 2. .custom(id) 按 UUID 查找目标模型（而非误读 activeCustomModel）
+        let modelA = CustomModelConfig(
+            name: "Model Alpha",
+            baseURL: "https://alpha.example.com/v1",
+            apiKey: "key-a",
+            model: "alpha-1",
+            systemPrompt: "Prompt A",
+            temperature: 0.2
+        )
+        let modelB = CustomModelConfig(
+            name: "Model Beta",
+            baseURL: "https://beta.example.com/v1",
+            apiKey: "key-b",
+            model: "beta-2",
+            systemPrompt: "Prompt B",
+            temperature: 0.5
+        )
+        settings.customModels = [modelA, modelB]
+        settings.selectedEngine = .custom(modelA.id) // activeCustomModel == modelA
+
+        let keyA = vm.makeCacheKey(
+            for: "Serendipity",
+            engine: .custom(modelA.id),
+            sourceLanguage: .en,
+            targetLanguage: .zhCN,
+            requestedSource: .auto
+        )
+        let keyB = vm.makeCacheKey(
+            for: "Serendipity",
+            engine: .custom(modelB.id),
+            sourceLanguage: .en,
+            targetLanguage: .zhCN,
+            requestedSource: .auto
+        )
+        XCTAssertNotEqual(keyA, keyB)
+        XCTAssertTrue(keyB.variant.contains("Model Beta"))
+        XCTAssertTrue(keyB.variant.contains("beta-2"))
+        XCTAssertTrue(keyB.variant.contains("Prompt B"))
+        XCTAssertFalse(keyB.variant.contains("Model Alpha"))
+
+        let missingKey = vm.makeCacheKey(
+            for: "Serendipity",
+            engine: .custom(UUID()),
+            sourceLanguage: .en,
+            targetLanguage: .zhCN,
+            requestedSource: .auto
+        )
+        XCTAssertTrue(missingKey.variant.contains("custom-missing:"))
+        XCTAssertFalse(missingKey.variant.contains("Model Alpha"))
+
+        // 3. 修改 systemPrompt 或 name 后缓存键必须变化
+        var promptUpdatedB = modelB
+        promptUpdatedB.systemPrompt = "Strict technical translator"
+        settings.updateModel(promptUpdatedB)
+        let keyBAfterPrompt = vm.makeCacheKey(
+            for: "Serendipity",
+            engine: .custom(modelB.id),
+            sourceLanguage: .en,
+            targetLanguage: .zhCN,
+            requestedSource: .auto
+        )
+        XCTAssertNotEqual(keyBAfterPrompt, keyB)
+
+        var nameUpdatedB = promptUpdatedB
+        nameUpdatedB.name = "Model Beta Pro"
+        settings.updateModel(nameUpdatedB)
+        let keyBAfterName = vm.makeCacheKey(
+            for: "Serendipity",
+            engine: .custom(modelB.id),
+            sourceLanguage: .en,
+            targetLanguage: .zhCN,
+            requestedSource: .auto
+        )
+        XCTAssertNotEqual(keyBAfterName, keyBAfterPrompt)
+
+        // 4. freeProvider == .auto 下，降级结果（isFallback == true）不应污染缓存
+        settings.selectedEngine = .free
+        settings.freeProvider = .auto
+        let fallbackResult = TranslationResult(
+            translatedText: "降级译文",
+            detectedSourceLanguage: "EN",
+            resolvedTargetLanguage: .zhCN,
+            dictionaryEntries: [],
+            engineLabel: "MyMemory",
+            latencyMs: 210,
+            isFallback: true
+        )
+        vm.cacheTranslation(fallbackResult, for: "fallback-probe", engine: .free, sourceLanguage: .en, targetLanguage: .zhCN, requestedSource: .auto)
+        XCTAssertNil(vm.cachedTranslation(for: "fallback-probe", engine: .free, sourceLanguage: .en, targetLanguage: .zhCN, requestedSource: .auto))
+    }
+
+    @MainActor
+    func testTranslationViewModelClearResetsLastTranslatedSourceAndSpeechLabelRespectsExplicitSource() {
+        let settings = AppSettings.shared
+        let configURL = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first!
+            .appendingPathComponent("Miro/config.json")
+        let originalConfigData = try? Data(contentsOf: configURL)
+        let savedEngine = settings.selectedEngine
+        let savedSource = settings.sourceLanguage
+        let savedTarget = settings.targetLanguage
+        let savedCustomized = settings.hasUserCustomizedTargetLanguage
+        defer {
+            settings.selectedEngine = savedEngine
+            settings.sourceLanguage = savedSource
+            settings.targetLanguage = savedTarget
+            settings.hasUserCustomizedTargetLanguage = savedCustomized
+            if let originalConfigData {
+                try? originalConfigData.write(to: configURL, options: .atomic)
+            }
+        }
+
+        settings.selectedEngine = .free
+        settings.sourceLanguage = .auto
+        settings.targetLanguage = .zhCN
+        settings.hasUserCustomizedTargetLanguage = true
+
+        let vm = TranslationViewModel(settings: settings)
+        vm.clearCache()
+
+        let seeded = TranslationResult(
+            translatedText: "机缘巧合",
+            detectedSourceLanguage: "EN",
+            resolvedTargetLanguage: .zhCN,
+            dictionaryEntries: [],
+            engineLabel: "Google 翻译",
+            latencyMs: 95
+        )
+        vm.cacheTranslation(seeded, for: "Serendipity", engine: .free, sourceLanguage: .en, targetLanguage: .zhCN, requestedSource: .auto)
+
+        vm.translate(text: "Serendipity", respectExplicitSource: true)
+        XCTAssertEqual(vm.lastTranslatedSourceText, "Serendipity")
+        XCTAssertEqual(vm.translatedText, "机缘巧合")
+
+        // clear() 必须清空 lastTranslatedSourceText 与输出状态
+        vm.clear()
+        XCTAssertEqual(vm.lastTranslatedSourceText, "")
+        XCTAssertEqual(vm.sourceText, "")
+        XCTAssertEqual(vm.translatedText, "")
+        XCTAssertNil(vm.latencyMs)
+
+        // speechShortLabel(for: .source) 在显式指定 sourceLanguage 时必须优先遵循 settings.sourceLanguage
+        vm.sourceText = "Serendipity"
+        vm.detectedSourceLanguage = "EN"
+        settings.sourceLanguage = .auto
+        XCTAssertEqual(vm.speechShortLabel(for: .source), TargetLanguage.en.shortLabel)
+
+        settings.sourceLanguage = .fr
+        XCTAssertEqual(vm.speechShortLabel(for: .source), TargetLanguage.fr.shortLabel)
+
+        settings.sourceLanguage = .ja
+        XCTAssertEqual(vm.speechShortLabel(for: .source), TargetLanguage.ja.shortLabel)
+
+        // 当 respectExplicitSource == false 且输入新文本时，自动将遗留显式源语言复位为 .auto 并命中缓存
+        vm.translate(text: "Serendipity", respectExplicitSource: false)
+        XCTAssertEqual(settings.sourceLanguage, .auto)
+        XCTAssertEqual(vm.translatedText, "机缘巧合")
+        XCTAssertEqual(vm.latencyMs, 0)
     }
 
     // MARK: - 翻译 LRU 缓存命中、容量限制与淘汰测试

@@ -11,7 +11,12 @@ final class OpenAICompatibleService {
         #"^([a-zA-Z]{1,6}\.)\s+(.+)$"#
     ].map { try! NSRegularExpression(pattern: $0) }
 
+    private static let maxErrorBodyLength = 500
     private let session = TranslatorSessionFactory.makePersistentSession(requestTimeout: 30, resourceTimeout: 120)
+
+    deinit {
+        session.invalidateAndCancel()
+    }
 
     func streamTranslate(
         text: String,
@@ -66,48 +71,79 @@ final class OpenAICompatibleService {
             var errorBody = ""
             for try await line in bytes.lines {
                 errorBody += line
-                if errorBody.count > 400 { break }
+                if errorBody.count >= Self.maxErrorBodyLength { break }
             }
-            throw TranslationError.httpError(http.statusCode, errorBody.isEmpty ? "请检查模型名和接口配置" : errorBody)
+            let truncated = errorBody.count > Self.maxErrorBodyLength
+                ? String(errorBody.prefix(Self.maxErrorBodyLength))
+                : errorBody
+            let detail = Self.extractJSONErrorMessage(from: truncated) ?? truncated
+            throw TranslationError.httpError(http.statusCode, detail.isEmpty ? "请检查模型名和接口配置" : detail)
         }
 
         let clock = ContinuousClock()
         var lastEmitAt: ContinuousClock.Instant?
         var hasPendingDelta = false
         var accumulated = ""
+        var nonSSEBody = ""
+        var sawSSEData = false
 
         for try await line in bytes.lines {
             try Task.checkCancellation()
             let cleaned = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard cleaned.hasPrefix("data:") else { continue }
+            if cleaned.isEmpty { continue }
+            guard cleaned.hasPrefix("data:") else {
+                if !sawSSEData && nonSSEBody.count < 4096 {
+                    nonSSEBody += cleaned
+                }
+                continue
+            }
+            sawSSEData = true
 
             let payload = cleaned.dropFirst(5).trimmingCharacters(in: .whitespaces)
             if payload == "[DONE]" { break }
             guard let jsonData = payload.data(using: .utf8),
-                  let obj = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
-                  let first = (obj["choices"] as? [[String: Any]])?.first else { continue }
+                  let obj = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else { continue }
+
+            if let sseError = Self.extractJSONErrorMessage(from: obj) {
+                throw TranslationError.httpError(http.statusCode, sseError)
+            }
+
+            guard let first = (obj["choices"] as? [[String: Any]])?.first else { continue }
 
             let piece = ((first["delta"] as? [String: Any])?["content"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 ?? ((first["message"] as? [String: Any])?["content"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             guard let piece else { continue }
 
             accumulated += piece
+            let hasVisibleContent = !accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let now = clock.now
-            if lastEmitAt == nil || lastEmitAt!.duration(to: now) >= Self.streamThrottleInterval {
+            if hasVisibleContent && (lastEmitAt == nil || lastEmitAt!.duration(to: now) >= Self.streamThrottleInterval) {
                 let parsed = Self.parseStructuredOutput(accumulated, isWordLike: isWordLike)
                 await onDelta(parsed.primaryText, parsed.entries)
                 lastEmitAt = now
                 hasPendingDelta = false
-            } else {
+            } else if hasVisibleContent {
                 hasPendingDelta = true
             }
         }
 
-        let finalRaw = accumulated.trimmingCharacters(in: .whitespacesAndNewlines)
+        try Task.checkCancellation()
+
+        var finalRaw = accumulated.trimmingCharacters(in: .whitespacesAndNewlines)
+        if finalRaw.isEmpty && !nonSSEBody.isEmpty {
+            if let errorMsg = Self.extractJSONErrorMessage(from: nonSSEBody) {
+                throw TranslationError.httpError(http.statusCode, errorMsg)
+            }
+            if let nonStreamText = Self.extractNonStreamContent(from: nonSSEBody) {
+                finalRaw = nonStreamText
+                hasPendingDelta = true
+            }
+        }
         guard !finalRaw.isEmpty else { throw TranslationError.parseError("模型未返回文本内容") }
 
         let finalParsed = Self.parseStructuredOutput(finalRaw, isWordLike: isWordLike)
         if hasPendingDelta || finalRaw != accumulated {
+            try Task.checkCancellation()
             await onDelta(finalParsed.primaryText, finalParsed.entries)
         }
 
@@ -122,9 +158,42 @@ final class OpenAICompatibleService {
     }
 
     func testConnection(config: CustomModelConfig) async throws -> String {
-        var collected = ""
-        let result = try await streamTranslate(text: "Hello", target: .zhCN, config: config) { chunk, _ in collected = chunk }
-        return result.translatedText.isEmpty ? collected : result.translatedText
+        let result = try await streamTranslate(text: "Hello", target: .zhCN, config: config) { _, _ in }
+        return result.translatedText
+    }
+
+    static func extractJSONErrorMessage(from raw: String) -> String? {
+        guard let data = raw.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        return extractJSONErrorMessage(from: obj)
+    }
+
+    private static func extractJSONErrorMessage(from obj: [String: Any]) -> String? {
+        let rawMessage: String?
+        if let errorObj = obj["error"] as? [String: Any] {
+            rawMessage = (errorObj["message"] as? String) ?? (errorObj["detail"] as? String)
+        } else if let errorString = obj["error"] as? String {
+            rawMessage = errorString
+        } else {
+            rawMessage = nil
+        }
+        guard let trimmed = rawMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed.count > maxErrorBodyLength ? String(trimmed.prefix(maxErrorBodyLength)) : trimmed
+    }
+
+    private static func extractNonStreamContent(from raw: String) -> String? {
+        guard let data = raw.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let first = (obj["choices"] as? [[String: Any]])?.first,
+              let content = (first["message"] as? [String: Any])?["content"] as? String else {
+            return nil
+        }
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     // MARK: - AI 返回内容结构化清洗与词性提取

@@ -32,43 +32,58 @@ struct LiquidJellyActionDock: View {
     @Namespace private var jellyNS
     @Namespace private var langSelectionNS
 
+    private struct DragState: Equatable {
+        var isDragging: Bool = false
+        var translationX: CGFloat = 0
+        var activeLangSide: TranslationViewModel.SpeechSide? = nil
+    }
+
     @State private var bondedSide: BondSide = .speak
     @State private var selectedLangSide: TranslationViewModel.SpeechSide = .source
-    @State private var dragTranslationX: CGFloat = 0
-    @State private var isDragging: Bool = false
-    @State private var hasPickedDragLang: Bool = false
+    @State private var lastCompletedTranslation: String = ""
+    @GestureState private var dragState = DragState()
 
     // 精确调校的果冻粘连几何参数：
     // GlassEffectContainer(spacing: 15) 下，间距 ~5.5pt 产生恰到好处的一点点液态粘连，~22.5pt 彻底分离
     private let baseSpacing: CGFloat = 14
     private let restShift: CGFloat = 8.5
     private let maxDragShift: CGFloat = 13.5
+    private let hardMaxOffset: CGFloat = 18.0
+    private let cancelDeadZone: CGFloat = 5.5
 
     private var restingOffset: CGFloat {
         bondedSide == .speak ? restShift : -restShift
     }
 
-    /// 带橡胶阻尼的实时水平位移
+    /// 带橡胶阻尼与硬上限的实时水平位移
     private var liveOffsetX: CGFloat {
-        let raw = restingOffset + dragTranslationX * 0.42
+        let raw = restingOffset + dragState.translationX * 0.42
+        let damped: CGFloat
         if raw > maxDragShift {
-            return maxDragShift + (raw - maxDragShift) * 0.22
+            damped = maxDragShift + (raw - maxDragShift) * 0.22
         } else if raw < -maxDragShift {
-            return -maxDragShift + (raw + maxDragShift) * 0.22
+            damped = -maxDragShift + (raw + maxDragShift) * 0.22
+        } else {
+            damped = raw
         }
-        return raw
+        return min(max(damped, -hardMaxOffset), hardMaxOffset)
     }
 
-    /// 拖拽过中线时的实时预览吸附方向
-    private var previewBondSide: BondSide {
-        liveOffsetX < 0 ? .copy : .speak
+    /// 拖拽越过中心死区时的实时预览吸附方向（死区内返回 nil 表示释放将取消动作）
+    private var previewBondSide: BondSide? {
+        if liveOffsetX <= -cancelDeadZone { return .copy }
+        if liveOffsetX >= cancelDeadZone { return .speak }
+        return nil
     }
 
     /// 轻微的果冻形变拉伸系数
     private var stretchFactor: CGFloat {
-        guard isDragging else { return 0 }
-        let normalized = min(abs(dragTranslationX) / 48.0, 1.0)
-        return normalized
+        guard dragState.isDragging else { return 0 }
+        return min(abs(dragState.translationX) / 48.0, 1.0)
+    }
+
+    private var effectiveSelectedLangSide: TranslationViewModel.SpeechSide {
+        dragState.activeLangSide ?? selectedLangSide
     }
 
     var body: some View {
@@ -77,7 +92,9 @@ struct LiquidJellyActionDock: View {
 
         let isCopied = viewModel.copiedSide != nil
         let isSpeaking = viewModel.speakingSide != nil
-        let activeSide = isDragging ? previewBondSide : bondedSide
+        let isDragging = dragState.isDragging
+        let activeSide: BondSide? = isDragging ? previewBondSide : bondedSide
+        let hairlineBorder = GlassStyleResolver.hairlineBorderColor(for: colorScheme)
 
         GlassEffectContainer(spacing: 15) {
             HStack(spacing: baseSpacing) {
@@ -96,20 +113,22 @@ struct LiquidJellyActionDock: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .glassEffect(
-                    isCopied
-                        ? glassStyle.tint(.green.opacity(0.24)).interactive()
-                        : (activeSide == .copy
-                            ? glassStyle.tint(theme.primaryColor.opacity(colorScheme == .dark ? 0.14 : 0.10)).interactive()
-                            : glassStyle.interactive()),
-                    in: .circle
-                )
+                .glassEffect(glassStyle.interactive(), in: .circle)
                 .glassEffectID("jellyCopy", in: jellyNS)
+                .overlay(
+                    actionCapsuleOverlay(
+                        isHighlighted: isCopied,
+                        isBonded: activeSide == .copy,
+                        highlightColor: .green,
+                        bondColor: theme.primaryColor,
+                        hairlineBorder: hairlineBorder
+                    )
+                )
                 .scaleEffect(activeSide == .copy && isDragging ? 1.08 : 1.0)
-                .help("复制所选语言（也可将中间语言向左拖至此处）")
+                .help(L10n.t(effectiveSelectedLangSide == .source ? .tooltipCopySource : .tooltipCopyTarget))
 
                 // 中间胶囊：源语言 | 目标语言（可点选 + 可左右像果冻一样拖拽粘连到两侧）
-                languageJellyPill(srcLabel: srcLabel, dstLabel: dstLabel, activeSide: activeSide)
+                languageJellyPill(srcLabel: srcLabel, dstLabel: dstLabel, hairlineBorder: hairlineBorder)
                     .offset(x: liveOffsetX)
                     .scaleEffect(
                         x: 1.0 + stretchFactor * 0.055,
@@ -131,36 +150,84 @@ struct LiquidJellyActionDock: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .glassEffect(
-                    isSpeaking
-                        ? glassStyle.tint(theme.primaryColor.opacity(0.24)).interactive()
-                        : (activeSide == .speak
-                            ? glassStyle.tint(theme.primaryColor.opacity(colorScheme == .dark ? 0.14 : 0.10)).interactive()
-                            : glassStyle.interactive()),
-                    in: .circle
-                )
+                .glassEffect(glassStyle.interactive(), in: .circle)
                 .glassEffectID("jellySpeak", in: jellyNS)
+                .overlay(
+                    actionCapsuleOverlay(
+                        isHighlighted: isSpeaking,
+                        isBonded: activeSide == .speak,
+                        highlightColor: theme.primaryColor,
+                        bondColor: theme.primaryColor,
+                        hairlineBorder: hairlineBorder
+                    )
+                )
                 .scaleEffect(activeSide == .speak && isDragging ? 1.08 : 1.0)
-                .help("朗读所选语言（也可将中间语言向右拖至此处）")
+                .help(L10n.t(effectiveSelectedLangSide == .source ? .tooltipSpeakSource : .tooltipSpeakTarget))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
         }
         .background(PreventWindowDragView())
         .animation(.spring(response: 0.36, dampingFraction: 0.66), value: bondedSide)
-        .animation(.spring(response: 0.28, dampingFraction: 0.78), value: selectedLangSide)
+        .animation(.spring(response: 0.28, dampingFraction: 0.78), value: effectiveSelectedLangSide)
         .animation(.spring(response: 0.26, dampingFraction: 0.76), value: isDragging)
-        .onChange(of: viewModel.sourceText) { _, _ in
-            // 切换新查词时，自动回归默认：选中源语言 + 粘连右侧发音
-            selectedLangSide = .source
-            bondedSide = .speak
+        .onAppear {
+            lastCompletedTranslation = viewModel.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        .onChange(of: viewModel.isTranslating) { _, _ in
+            resetSelectionIfNewTranslationCompleted()
+        }
+        .onChange(of: viewModel.translatedText) { _, _ in
+            resetSelectionIfNewTranslationCompleted()
+        }
+        .onDisappear {
+            // @GestureState automatically cancels & resets on view teardown; also clear stale translation key
+            lastCompletedTranslation = ""
+        }
+    }
+
+    private func resetSelectionIfNewTranslationCompleted() {
+        guard !viewModel.isTranslating else { return }
+        let completed = viewModel.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !completed.isEmpty, completed != lastCompletedTranslation else { return }
+        lastCompletedTranslation = completed
+        selectedLangSide = .source
+        bondedSide = .speak
+    }
+
+    @ViewBuilder
+    private func actionCapsuleOverlay(
+        isHighlighted: Bool,
+        isBonded: Bool,
+        highlightColor: Color,
+        bondColor: Color,
+        hairlineBorder: Color
+    ) -> some View {
+        let isDark = colorScheme == .dark
+        let fillColor: Color = if isHighlighted {
+            highlightColor.opacity(isDark ? 0.22 : 0.14)
+        } else if isBonded {
+            bondColor.opacity(isDark ? 0.13 : 0.08)
+        } else {
+            .clear
+        }
+        let strokeColor: Color = if isHighlighted {
+            highlightColor.opacity(isDark ? 0.52 : 0.40)
+        } else if isBonded {
+            bondColor.opacity(isDark ? 0.36 : 0.26)
+        } else {
+            hairlineBorder
+        }
+        Circle()
+            .fill(fillColor)
+            .overlay(Circle().strokeBorder(strokeColor, lineWidth: isHighlighted ? 0.9 : 0.65))
+            .allowsHitTesting(false)
     }
 
     private func languageJellyPill(
         srcLabel: String,
         dstLabel: String,
-        activeSide: BondSide
+        hairlineBorder: Color
     ) -> some View {
         HStack(spacing: 2) {
             languageSegment(label: srcLabel, side: .source)
@@ -170,11 +237,15 @@ struct LiquidJellyActionDock: View {
         .frame(height: 34)
         .glassEffect(glassStyle.interactive(), in: .capsule)
         .glassEffectID("jellyLang", in: jellyNS)
+        .overlay(Capsule().strokeBorder(hairlineBorder, lineWidth: 0.65).allowsHitTesting(false))
         .contentShape(Capsule())
     }
 
     private func languageSegment(label: String, side: TranslationViewModel.SpeechSide) -> some View {
-        let isSelected = selectedLangSide == side
+        let isSelected = effectiveSelectedLangSide == side
+        let segmentTooltip = side == .source
+            ? "\(L10n.t(.tooltipCopySource)) / \(L10n.t(.tooltipSpeakSource)) (\(label))"
+            : "\(L10n.t(.tooltipCopyTarget)) / \(L10n.t(.tooltipSpeakTarget)) (\(label))"
         return Text(label)
             .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular, design: .rounded))
             .foregroundStyle(isSelected ? .primary : .secondary)
@@ -194,19 +265,18 @@ struct LiquidJellyActionDock: View {
             .contentShape(Capsule())
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .onChanged { value in
+                    .updating($dragState) { value, state, _ in
                         let dx = value.translation.width
-                        if !isDragging && abs(dx) >= 5 {
-                            isDragging = true
-                            selectedLangSide = side
-                        }
-                        if isDragging {
-                            dragTranslationX = dx
+                        if state.isDragging || abs(dx) >= 5 {
+                            state.isDragging = true
+                            state.translationX = dx
+                            state.activeLangSide = side
                         }
                     }
                     .onEnded { value in
                         let dx = value.translation.width
-                        if !isDragging && abs(dx) < 5 {
+                        let predictedDx = value.predictedEndTranslation.width
+                        if abs(dx) < 5 {
                             // 轻点：切换选中语种
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.76)) {
                                 selectedLangSide = side
@@ -214,14 +284,19 @@ struct LiquidJellyActionDock: View {
                             return
                         }
 
-                        // 拖拽结束：根据方向弹性吸附粘连到左（复制）或右（发音）并立刻执行动作
-                        let predictedX = restingOffset + (value.predictedEndTranslation.width * 0.48)
-                        let targetSide: BondSide = predictedX < 0 ? .copy : .speak
+                        // 中心取消死区与最小拖拽距离校验：拉回中心释放则优雅取消，不误触发动作
+                        guard abs(dx) >= 10 || abs(predictedDx) >= 16 else { return }
+                        let predictedOffset = restingOffset + predictedDx * 0.42
+                        let targetSide: BondSide
+                        if predictedOffset <= -cancelDeadZone {
+                            targetSide = .copy
+                        } else if predictedOffset >= cancelDeadZone {
+                            targetSide = .speak
+                        } else {
+                            return
+                        }
 
                         withAnimation(.spring(response: 0.38, dampingFraction: 0.62)) {
-                            isDragging = false
-                            dragTranslationX = 0
-                            hasPickedDragLang = false
                             selectedLangSide = side
                             bondedSide = targetSide
                         }
@@ -229,7 +304,7 @@ struct LiquidJellyActionDock: View {
                         executeAction(for: targetSide)
                     }
             )
-            .help(side == .source ? "点选源语言 (\(label))，或向左拖复制、向右拖发音" : "点选目标语言 (\(label))，或向左拖复制、向右拖发音")
+            .help(segmentTooltip)
     }
 
     private func bondAndExecute(_ side: BondSide) {

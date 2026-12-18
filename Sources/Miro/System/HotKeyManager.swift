@@ -13,7 +13,7 @@ final class HotKeyManager: ObservableObject {
 
     @Published private(set) var conflictWarning: String?
 
-    private static let hotKeySignature = OSType(0x4D49524F) // 'MIRO'
+    nonisolated private static let hotKeySignature = OSType(0x4D49524F) // 'MIRO'
 
     private var eventHandlerRef: EventHandlerRef?
     private var hotKeyRefs: [EventHotKeyRef] = []
@@ -90,7 +90,9 @@ final class HotKeyManager: ObservableObject {
                     nil,
                     &hotKeyID
                 )
-                guard status == noErr, let action = Action(rawValue: hotKeyID.id) else {
+                guard status == noErr,
+                      hotKeyID.signature == HotKeyManager.hotKeySignature,
+                      let action = Action(rawValue: hotKeyID.id) else {
                     return OSStatus(eventNotHandledErr)
                 }
                 DispatchQueue.main.async { manager.onTrigger(action) }

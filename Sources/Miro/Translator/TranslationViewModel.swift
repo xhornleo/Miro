@@ -20,6 +20,9 @@ struct TranslationCacheKey: Hashable, Sendable {
 }
 
 struct TranslationLRUCache {
+    static let maxSourceTextLength = 4000
+    static let maxTranslatedTextLength = 8000
+
     let capacity: Int
     private var storage: [TranslationCacheKey: TranslationResult] = [:]
     private var accessOrder: [TranslationCacheKey] = []
@@ -34,7 +37,9 @@ struct TranslationLRUCache {
     }
 
     mutating func insert(_ result: TranslationResult, for key: TranslationCacheKey) {
-        guard capacity > 0 else { return }
+        guard capacity > 0,
+              key.sourceText.count <= Self.maxSourceTextLength,
+              result.translatedText.count <= Self.maxTranslatedTextLength else { return }
         if storage[key] != nil {
             storage[key] = result
             touch(key)
@@ -79,15 +84,15 @@ final class TranslationViewModel: ObservableObject {
     @Published var translatedText: String = ""
     @Published var dictionaryEntries: [DictionaryEntry] = []
     @Published var detectedSourceLanguage: String?
-    @Published var resolvedTargetLanguage: TargetLanguage = .zhCN
+    @Published var resolvedTargetLanguage: TargetLanguage
     @Published var engineLabel: String = ""
     @Published var latencyMs: Int?
     @Published var isTranslating: Bool = false
     @Published var errorMessage: String?
     @Published var copiedSide: SpeechSide? = nil
-    @Published var copiedToast: String?
     @Published var speakingSide: SpeechSide? = nil
     @Published var accessibilityHintVisible: Bool = false
+    @Published private(set) var lastTranslatedSourceText: String = ""
 
     let settings: AppSettings
     var translationCache = TranslationLRUCache(capacity: 200)
@@ -98,7 +103,6 @@ final class TranslationViewModel: ObservableObject {
     private let speechDelegate = SpeechDelegateProxy()
     private var currentTask: Task<Void, Never>?
     private var copyFeedbackTask: Task<Void, Never>?
-    private var lastTranslatedSourceText: String = ""
 
     private var trimmedSourceText: String { sourceText.trimmingCharacters(in: .whitespacesAndNewlines) }
     var isSpeaking: Bool { speakingSide != nil }
@@ -108,7 +112,10 @@ final class TranslationViewModel: ObservableObject {
         let trimmed = trimmedSourceText
         guard !trimmed.isEmpty else { return .target }
         let systemLang = TargetLanguage.systemPreferred()
-        return (LanguageDetector.detectLanguage(for: trimmed) == systemLang && resolvedTargetLanguage != systemLang) ? .target : .source
+        let sourceLang = settings.sourceLanguage != .auto
+            ? settings.sourceLanguage
+            : LanguageDetector.inferTargetLanguageEnum(from: detectedSourceLanguage, fallbackText: trimmed)
+        return (sourceLang == systemLang && resolvedTargetLanguage != systemLang) ? .target : .source
     }
 
     var secondarySpeechSide: SpeechSide { primarySpeechSide == .source ? .target : .source }
@@ -121,35 +128,93 @@ final class TranslationViewModel: ObservableObject {
     }
 
     init(settings: AppSettings? = nil) {
-        self.settings = settings ?? AppSettings.shared
+        let resolvedSettings = settings ?? AppSettings.shared
+        self.settings = resolvedSettings
+        self.resolvedTargetLanguage = resolvedSettings.targetLanguage
         self.speechSynthesizer.delegate = speechDelegate
         self.speechDelegate.onFinished = { [weak self] in self?.speakingSide = nil }
     }
 
     func speechShortLabel(for side: SpeechSide) -> String {
         switch side {
-        case .source: return LanguageDetector.inferTargetLanguageEnum(from: detectedSourceLanguage, fallbackText: sourceText).shortLabel
-        case .target: return resolvedTargetLanguage.shortLabel
+        case .source:
+            if settings.sourceLanguage != .auto {
+                return settings.sourceLanguage.shortLabel
+            }
+            return LanguageDetector.inferTargetLanguageEnum(from: detectedSourceLanguage, fallbackText: sourceText).shortLabel
+        case .target:
+            return resolvedTargetLanguage.shortLabel
         }
     }
 
-    func makeCacheKey(for text: String, engine: SelectedEngine? = nil, sourceLanguage: TargetLanguage, targetLanguage: TargetLanguage) -> TranslationCacheKey {
+    func makeCacheKey(
+        for text: String,
+        engine: SelectedEngine? = nil,
+        sourceLanguage: TargetLanguage,
+        targetLanguage: TargetLanguage,
+        requestedSource: TargetLanguage? = nil
+    ) -> TranslationCacheKey {
         let activeEngine = engine ?? settings.selectedEngine
-        let variant: String
-        if case .custom = activeEngine, let model = settings.activeCustomModel {
-            variant = "\(model.model)|\(model.baseURL)|\(model.temperature)"
-        } else {
-            variant = "free:\(settings.freeProvider.rawValue)"
+        let effectiveRequestedSource = requestedSource ?? settings.sourceLanguage
+        let engineVariant: String
+        switch activeEngine {
+        case .custom(let id):
+            if let model = settings.customModels.first(where: { $0.id == id }) {
+                engineVariant = "custom:\(model.name)|\(model.model)|\(model.baseURL)|\(model.temperature)|\(model.systemPrompt)"
+            } else {
+                engineVariant = "custom-missing:\(id.uuidString)"
+            }
+        case .free:
+            engineVariant = "free:\(settings.freeProvider.rawValue)"
         }
-        return TranslationCacheKey(engine: activeEngine, sourceLanguage: sourceLanguage, targetLanguage: targetLanguage, sourceText: text, variant: variant)
+        let variant = "reqSrc:\(effectiveRequestedSource.rawValue)|\(engineVariant)"
+        return TranslationCacheKey(
+            engine: activeEngine,
+            sourceLanguage: sourceLanguage,
+            targetLanguage: targetLanguage,
+            sourceText: text,
+            variant: variant
+        )
     }
 
-    func cacheTranslation(_ result: TranslationResult, for text: String, engine: SelectedEngine? = nil, sourceLanguage: TargetLanguage, targetLanguage: TargetLanguage) {
-        translationCache.insert(result, for: makeCacheKey(for: text, engine: engine, sourceLanguage: sourceLanguage, targetLanguage: targetLanguage))
+    func cacheTranslation(
+        _ result: TranslationResult,
+        for text: String,
+        engine: SelectedEngine? = nil,
+        sourceLanguage: TargetLanguage,
+        targetLanguage: TargetLanguage,
+        requestedSource: TargetLanguage? = nil
+    ) {
+        let activeEngine = engine ?? settings.selectedEngine
+        guard !(activeEngine == .free && settings.freeProvider == .auto && result.isFallback) else { return }
+        translationCache.insert(
+            result,
+            for: makeCacheKey(
+                for: text,
+                engine: activeEngine,
+                sourceLanguage: sourceLanguage,
+                targetLanguage: targetLanguage,
+                requestedSource: requestedSource
+            )
+        )
     }
 
-    func cachedTranslation(for text: String, engine: SelectedEngine? = nil, sourceLanguage: TargetLanguage, targetLanguage: TargetLanguage) -> TranslationResult? {
-        translationCache.value(for: makeCacheKey(for: text, engine: engine, sourceLanguage: sourceLanguage, targetLanguage: targetLanguage))
+    func cachedTranslation(
+        for text: String,
+        engine: SelectedEngine? = nil,
+        sourceLanguage: TargetLanguage,
+        targetLanguage: TargetLanguage,
+        requestedSource: TargetLanguage? = nil
+    ) -> TranslationResult? {
+        translationCache.value(
+            for: makeCacheKey(
+                for: text,
+                engine: engine,
+                sourceLanguage: sourceLanguage,
+                targetLanguage: targetLanguage,
+                requestedSource: requestedSource
+            )
+        )
     }
 
     func clearCache() { translationCache.removeAll() }
@@ -174,7 +239,12 @@ final class TranslationViewModel: ObservableObject {
         isTranslating = false
     }
 
-    func translate(text: String? = nil, respectExplicitSource: Bool = false) {
+    func translate(
+        text: String? = nil,
+        engine: TranslationEngine? = nil,
+        respectExplicitSource: Bool = false,
+        bypassCache: Bool = false
+    ) {
         if let incoming = text { sourceText = incoming }
 
         let trimmed = trimmedSourceText
@@ -193,14 +263,25 @@ final class TranslationViewModel: ObservableObject {
         lastTranslatedSourceText = trimmed
 
         let pair = LanguageDetector.resolveLanguagePair(for: trimmed, preferredSource: settings.sourceLanguage, preferredTarget: settings.targetLanguage)
-        let engine = settings.selectedEngine
+        let activeEngine = engine ?? settings.selectedEngine
         let source = settings.sourceLanguage
         let target = pair.target
         let freePref = settings.freeProvider
-        let customModel = settings.activeCustomModel
-        let cacheKey = makeCacheKey(for: trimmed, engine: engine, sourceLanguage: pair.source, targetLanguage: target)
+        let customModel: CustomModelConfig?
+        if case .custom(let id) = activeEngine {
+            customModel = settings.customModels.first(where: { $0.id == id })
+        } else {
+            customModel = nil
+        }
+        let cacheKey = makeCacheKey(
+            for: trimmed,
+            engine: activeEngine,
+            sourceLanguage: pair.source,
+            targetLanguage: target,
+            requestedSource: source
+        )
 
-        if let cached = translationCache.value(for: cacheKey) {
+        if !bypassCache, let cached = translationCache.value(for: cacheKey) {
             applyResult(cached, fallbackDetected: pair.source.shortLabel, latencyOverride: 0)
             return
         }
@@ -217,7 +298,7 @@ final class TranslationViewModel: ObservableObject {
             guard let self else { return }
             do {
                 let result: TranslationResult
-                if case .custom = engine, let modelConfig = customModel {
+                if case .custom = activeEngine, let modelConfig = customModel {
                     result = try await self.openAIService.streamTranslate(
                         text: trimmed,
                         source: source == .auto ? pair.source : source,
@@ -234,7 +315,11 @@ final class TranslationViewModel: ObservableObject {
                 }
 
                 guard !Task.isCancelled else { return }
-                if !result.translatedText.isEmpty { self.translationCache.insert(result, for: cacheKey) }
+                let shouldCache = !result.translatedText.isEmpty
+                    && !(activeEngine == .free && freePref == .auto && result.isFallback)
+                if shouldCache {
+                    self.translationCache.insert(result, for: cacheKey)
+                }
                 self.applyResult(result)
             } catch is CancellationError {
                 return
@@ -267,6 +352,7 @@ final class TranslationViewModel: ObservableObject {
 
     /// 快速交换源语言与目标语言；若已有译文，同步将译文切至原文执行一键反向互译
     func swapLanguages() {
+        guard !isTranslating else { return }
         let currentSource: TargetLanguage = settings.sourceLanguage != .auto
             ? settings.sourceLanguage
             : LanguageDetector.inferTargetLanguageEnum(from: detectedSourceLanguage, fallbackText: sourceText)
@@ -288,6 +374,7 @@ final class TranslationViewModel: ObservableObject {
     func clear() {
         currentTask?.cancel()
         sourceText = ""
+        lastTranslatedSourceText = ""
         resetOutputState(clearLatency: true)
     }
 
@@ -301,13 +388,11 @@ final class TranslationViewModel: ObservableObject {
         NSPasteboard.general.setString(trimmed, forType: .string)
 
         copiedSide = side
-        copiedToast = toast
         copyFeedbackTask?.cancel()
         copyFeedbackTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.35))
             guard !Task.isCancelled else { return }
             self?.copiedSide = nil
-            self?.copiedToast = nil
         }
     }
 
