@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/AppIcon_1024.png" width="112" height="112" alt="Miro Icon" />
+<img src="./assets/AppIcon_256.webp" width="112" height="112" alt="Miro Icon" />
 
 # Miro
 
@@ -13,7 +13,7 @@
 <br />
 
 <div align="center">
-  <img src="./assets/showcase/hero-demo.gif" width="960" alt="Miro Hover-to-Translate Orb, Multi-Island Liquid Glass, Live Streaming, and Liquid Jelly Action Dock" />
+  <img src="./assets/showcase/hero-demo.webp" width="960" alt="Miro Hover-to-Translate Orb, Multi-Island Liquid Glass, Live Streaming, and Liquid Jelly Action Dock" />
 </div>
 
 <br />
@@ -40,7 +40,7 @@ Built natively in Swift and SwiftUI for **macOS 26+**, Miro embraces Apple's **L
 <br />
 
 <div align="center">
-  <img src="./assets/showcase/features-showcase.gif" width="960" alt="Miro Light and Dark Liquid Glass, Prism Themes, Multi-Engine Matrix, Custom Hotkeys, and 12 Languages" />
+  <img src="./assets/showcase/features-showcase.webp" width="960" alt="Miro Light and Dark Liquid Glass, Prism Themes, Multi-Engine Matrix, Custom Hotkeys, and 12 Languages" />
 </div>
 
 <br />
