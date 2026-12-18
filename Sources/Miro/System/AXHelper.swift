@@ -25,7 +25,7 @@ enum AXHelper {
         "com.kagi.kagimacOS", "com.openai.atlas", "ai.perplexity.comet",
         "com.microsoft.VSCode", "com.todesktop", "com.electron",
         "md.obsidian", "notion.id", "com.larksuite", "com.bytedance.feishu",
-        "com.tencent.xinWeChat", "dev.zed.Zed", "com.exafunction", "ego"
+        "com.tencent.xinWeChat", "dev.zed.Zed", "com.exafunction", "ego-browser", "com.ego"
     ]
 
     private static func asAXUIElement(_ ref: CFTypeRef?) -> AXUIElement? {

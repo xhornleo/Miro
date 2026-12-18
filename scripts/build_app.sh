@@ -10,8 +10,8 @@ cd "$ROOT_DIR"
 
 CONFIG="${1:-release}"
 APP_NAME="Miro"
-APP_VERSION="${MIRO_VERSION:-1.0.1}"
-APP_BUILD="${MIRO_BUILD:-2}"
+APP_VERSION="${MIRO_VERSION:-1.0.2}"
+APP_BUILD="${MIRO_BUILD:-3}"
 APP_BUNDLE="$ROOT_DIR/build/${APP_NAME}.app"
 
 if [[ ! -f "$ROOT_DIR/assets/AppIcon.icns" ]]; then

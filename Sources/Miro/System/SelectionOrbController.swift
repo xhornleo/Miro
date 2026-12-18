@@ -146,10 +146,10 @@ final class SelectionOrbController {
         "AXStaticText", "AXTextArea", "AXTextField", "AXLink", "AXHeading", "AXWebArea"
     ]
 
-    /// 拖拽起点专用拦截角色：仅拦截真正会产生假拖拽的滑条、滚动条、分割线、窗口标题栏
+    /// 拖拽起点专用拦截角色：仅拦截真正会产生假拖拽的滑条、滚动条、分割线、窗口标题栏与顶部工具栏/标签栏
     private static let dragControlAXRoles: Set<String> = [
         "AXSlider", "AXValueIndicator", "AXIncrementor", "AXScrollBar",
-        "AXSplitter", "AXGrowArea", "AXTitleBar"
+        "AXSplitter", "AXGrowArea", "AXTitleBar", "AXToolbar", "AXTabGroup"
     ]
 
     /// 点击专用交互控件角色：仅用于拦截双击按钮/工具栏，不拦截正常拖拽划选的释放点（避免知乎/网页自带工具条误杀）

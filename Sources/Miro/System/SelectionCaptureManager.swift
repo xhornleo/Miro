@@ -54,6 +54,8 @@ final class SelectionCaptureManager {
 
     // MARK: - 划词光珠严格验真：只返回“真正选定出来的非空文字”，绝不回退旧剪贴板
 
+    private static let maxOrbSelectionLength = 8000
+
     func verifyRealSelectedText(
         at cocoaPoint: NSPoint,
         fallbackPoint: NSPoint? = nil,
@@ -63,14 +65,14 @@ final class SelectionCaptureManager {
 
         // 1. 优先尝试零侵入 Accessibility API（原生应用、Safari、已预热无障碍树的 Chrome/Electron）
         if let axText = readSelectedTextViaAccessibility(at: cocoaPoint, fallbackPoint: fallbackPoint), !axText.isEmpty {
-            return axText
+            return axText.count <= Self.maxOrbSelectionLength ? axText : nil
         }
 
         // 浏览器或网页浮层刚在 mouseUp 触发 DOM 选区提交时，稍等 45ms 再读一次 AX，大幅降低回退模拟复制的概率
         try? await Task.sleep(for: .milliseconds(45))
         guard !Task.isCancelled else { return nil }
         if let axText = readSelectedTextViaAccessibility(at: cocoaPoint, fallbackPoint: fallbackPoint), !axText.isEmpty {
-            return axText
+            return axText.count <= Self.maxOrbSelectionLength ? axText : nil
         }
 
         // 2. 仅在明确允许探测的应用中做一次无痕复制验真；若剪贴板未发生变化则返回 nil
