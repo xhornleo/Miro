@@ -8,6 +8,10 @@
 
 *Languages, reflected with optical clarity.*
 
+<br />
+
+**English** · [简体中文](./docs/README.zh-CN.md) · [繁體中文](./docs/README.zh-TW.md) · [日本語](./docs/README.ja.md) · [한국어](./docs/README.ko.md) · [Français](./docs/README.fr.md) · [Deutsch](./docs/README.de.md) · [Español](./docs/README.es.md) · [Português](./docs/README.pt.md) · [Русский](./docs/README.ru.md) · [Italiano](./docs/README.it.md) · [العربية](./docs/README.ar.md)
+
 </div>
 
 <br />
@@ -65,5 +69,5 @@ Built natively in Swift and SwiftUI for **macOS 26+**, Miro embraces Apple's **L
 ---
 
 <div align="center">
-  <sub>Designed for macOS 26+ · Crafted with Swift, SwiftUI, and native Liquid Glass</sub>
+  <sub>Designed for macOS 26+ · Crafted with Swift, SwiftUI, and native Liquid Glass · <a href="https://github.com/xhornleo/Miro/releases/latest">Latest Release</a></sub>
 </div>
