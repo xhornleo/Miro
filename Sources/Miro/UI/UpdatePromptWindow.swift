@@ -301,6 +301,9 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
 
     func show() {
         if let window {
+            if let glass = window.contentView as? NSGlassEffectView {
+                Self.applyGlassAppearance(to: glass, style: AppSettings.shared.glassAppearance, colorMode: AppSettings.shared.colorMode)
+            }
             bringToFront(window)
             return
         }

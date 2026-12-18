@@ -233,6 +233,8 @@ final class UpdateManager: NSObject, ObservableObject {
     private var activeCandidate: UpdateCandidate?
     private var stagingDir: URL?
     private var autoCheckLoopTask: Task<Void, Never>?
+    private var downloadGeneration: UInt64 = 0
+    private var promptedVersionInSession: String?
 
     var currentVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
@@ -301,7 +303,10 @@ final class UpdateManager: NSObject, ObservableObject {
             }
 
             state = .available(candidate)
-            onUpdateAvailable?(candidate)
+            if userInitiated || promptedVersionInSession != candidate.version {
+                promptedVersionInSession = candidate.version
+                onUpdateAvailable?(candidate)
+            }
         } catch {
             if userInitiated {
                 state = .failed(message: L10n.t(.updateCheckFailed), candidate: nil)
@@ -311,6 +316,8 @@ final class UpdateManager: NSObject, ObservableObject {
 
     func startDownloadAndInstall(_ candidate: UpdateCandidate) {
         cancelDownload()
+        downloadGeneration &+= 1
+        let expectedGen = downloadGeneration
 
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("MiroUpdate-\(UUID().uuidString)", isDirectory: true)
@@ -331,13 +338,15 @@ final class UpdateManager: NSObject, ObservableObject {
         let delegate = DownloadProgressDelegate(
             onProgress: { [weak self] written, expected in
                 Task { @MainActor [weak self] in
-                    self?.handleDownloadProgress(written: written, expected: expected)
+                    guard let self, self.downloadGeneration == expectedGen else { return }
+                    self.handleDownloadProgress(written: written, expected: expected)
                 }
             },
             onFinish: { [weak self] tempLocation, httpStatusCode in
                 if let code = httpStatusCode, !(200...299).contains(code) {
                     Task { @MainActor [weak self] in
-                        self?.failUpdate(L10n.t(.updateDownloadFailed), candidate: candidate)
+                        guard let self, self.downloadGeneration == expectedGen else { return }
+                        self.failUpdate(L10n.t(.updateDownloadFailed), candidate: candidate)
                     }
                     return
                 }
@@ -348,17 +357,19 @@ final class UpdateManager: NSObject, ObservableObject {
                     }
                     try FileManager.default.moveItem(at: tempLocation, to: copiedURL)
                     Task { @MainActor [weak self] in
-                        await self?.verifyAndInstall(zipURL: copiedURL, candidate: candidate, stagingDir: dir)
+                        guard let self, self.downloadGeneration == expectedGen else { return }
+                        await self.verifyAndInstall(zipURL: copiedURL, candidate: candidate, stagingDir: dir, generation: expectedGen)
                     }
                 } catch {
                     Task { @MainActor [weak self] in
-                        self?.failUpdate(error.localizedDescription, candidate: candidate)
+                        guard let self, self.downloadGeneration == expectedGen else { return }
+                        self.failUpdate(error.localizedDescription, candidate: candidate)
                     }
                 }
             },
             onError: { [weak self] error in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.downloadGeneration == expectedGen else { return }
                     if (error as? URLError)?.code == .cancelled { return }
                     self.failUpdate(L10n.t(.updateDownloadFailed), candidate: candidate)
                 }
@@ -376,6 +387,7 @@ final class UpdateManager: NSObject, ObservableObject {
     }
 
     func cancelDownload() {
+        downloadGeneration &+= 1
         activeDownloadTask?.cancel()
         activeDownloadTask = nil
         downloadSession?.invalidateAndCancel()
@@ -408,7 +420,8 @@ final class UpdateManager: NSObject, ObservableObject {
         state = .downloading(candidate, progress: ratio, receivedBytes: written, totalBytes: total)
     }
 
-    private func verifyAndInstall(zipURL: URL, candidate: UpdateCandidate, stagingDir: URL) async {
+    private func verifyAndInstall(zipURL: URL, candidate: UpdateCandidate, stagingDir: URL, generation: UInt64) async {
+        guard downloadGeneration == generation else { return }
         activeDownloadTask = nil
         downloadSession?.finishTasksAndInvalidate()
         downloadSession = nil
@@ -421,6 +434,7 @@ final class UpdateManager: NSObject, ObservableObject {
                 var req = URLRequest(url: checksumAsset.browserDownloadURL)
                 req.setValue("Miro/\(currentVersion)", forHTTPHeaderField: "User-Agent")
                 let (manifestData, resp) = try await apiSession.data(for: req)
+                guard downloadGeneration == generation else { return }
                 guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
                       let manifest = String(data: manifestData, encoding: .utf8),
                       let expectedHash = UpdateChecksumVerifier.expectedSHA256(forFileName: candidate.zipAsset.name, in: manifest) else {
@@ -429,6 +443,7 @@ final class UpdateManager: NSObject, ObservableObject {
                 let actualHash = try await Task.detached(priority: .userInitiated) {
                     try UpdateChecksumVerifier.sha256Hex(ofFileAt: zipURL)
                 }.value
+                guard downloadGeneration == generation else { return }
                 guard actualHash.lowercased() == expectedHash.lowercased() else {
                     throw UpdateError.checksumFailed
                 }
@@ -447,6 +462,7 @@ final class UpdateManager: NSObject, ObservableObject {
                 try Self.runProcess("/usr/bin/codesign", arguments: ["--verify", "--strict", appURL.path])
                 return appURL
             }.value
+            guard downloadGeneration == generation else { return }
 
             // 3. 检查当前运行路径是否支持原位原子替换
             let currentAppURL = Bundle.main.bundleURL
@@ -529,7 +545,7 @@ final class UpdateManager: NSObject, ObservableObject {
         fi
 
         xattr -dr com.apple.quarantine "$TARGET_APP" 2>/dev/null || true
-        open -n "$TARGET_APP"
+        open "$TARGET_APP"
         sleep 1
         rm -rf "$STAGE_DIR"
         """
