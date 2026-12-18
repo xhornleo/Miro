@@ -783,4 +783,44 @@ final class MiroCoreTests: XCTestCase {
             shouldOpenShortcutsSettings: false
         ))
     }
+
+    func testSelectionGestureEvaluatorSupportsMultiClickLongDragShiftClickAndScrollNoiseFilter() {
+        // 双击 / 三击均识别为 multiClick
+        XCTAssertEqual(
+            SelectionGestureEvaluator.classifyMouseUp(clickCount: 2, dragDistance: 0, duration: 0.02, hasDisallowedModifiers: false, hasShiftModifier: false),
+            .multiClick
+        )
+        XCTAssertEqual(
+            SelectionGestureEvaluator.classifyMouseUp(clickCount: 3, dragDistance: 1, duration: 0.02, hasDisallowedModifiers: false, hasShiftModifier: false),
+            .multiClick
+        )
+        // 短词快划（8pt / 20ms）与慢速长句划选（8s）均应放行
+        XCTAssertEqual(
+            SelectionGestureEvaluator.classifyMouseUp(clickCount: 1, dragDistance: 8, duration: 0.02, hasDisallowedModifiers: false, hasShiftModifier: false),
+            .drag
+        )
+        XCTAssertEqual(
+            SelectionGestureEvaluator.classifyMouseUp(clickCount: 1, dragDistance: 160, duration: 8.5, hasDisallowedModifiers: false, hasShiftModifier: false),
+            .drag
+        )
+        // Shift+单击扩展选区放行；普通单击与带 Cmd 修饰键拦截
+        XCTAssertEqual(
+            SelectionGestureEvaluator.classifyMouseUp(clickCount: 1, dragDistance: 0, duration: 0.01, hasDisallowedModifiers: false, hasShiftModifier: true),
+            .shiftRangeClick
+        )
+        XCTAssertNil(
+            SelectionGestureEvaluator.classifyMouseUp(clickCount: 1, dragDistance: 2, duration: 0.1, hasDisallowedModifiers: false, hasShiftModifier: false)
+        )
+        XCTAssertNil(
+            SelectionGestureEvaluator.classifyMouseUp(clickCount: 1, dragDistance: 40, duration: 0.3, hasDisallowedModifiers: true, hasShiftModifier: false)
+        )
+
+        // 验真期间忽略触控板微抖动与惯性微滚，仅在明确主动滚动时取消
+        XCTAssertFalse(SelectionGestureEvaluator.shouldDismissOnScroll(deltaX: 0, deltaY: 2.5, isOrbVisible: false, isMomentumPhase: false))
+        XCTAssertFalse(SelectionGestureEvaluator.shouldDismissOnScroll(deltaX: 0, deltaY: 20, isOrbVisible: false, isMomentumPhase: true))
+        XCTAssertTrue(SelectionGestureEvaluator.shouldDismissOnScroll(deltaX: 0, deltaY: 16, isOrbVisible: false, isMomentumPhase: false))
+        // 浮标显示中，微小 1~3px 抖动不误关，明显滚动关闭
+        XCTAssertFalse(SelectionGestureEvaluator.shouldDismissOnScroll(deltaX: 1, deltaY: 2, isOrbVisible: true, isMomentumPhase: false))
+        XCTAssertTrue(SelectionGestureEvaluator.shouldDismissOnScroll(deltaX: 0, deltaY: 6, isOrbVisible: true, isMomentumPhase: false))
+    }
 }

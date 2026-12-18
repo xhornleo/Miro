@@ -54,36 +54,55 @@ final class SelectionCaptureManager {
 
     // MARK: - 划词光珠严格验真：只返回“真正选定出来的非空文字”，绝不回退旧剪贴板
 
-    func verifyRealSelectedText(at cocoaPoint: NSPoint, allowSilentCopyProbe: Bool) async -> String? {
+    func verifyRealSelectedText(
+        at cocoaPoint: NSPoint,
+        fallbackPoint: NSPoint? = nil,
+        allowSilentCopyProbe: Bool
+    ) async -> String? {
         guard Self.hasAccessibilityPermission(prompt: false) else { return nil }
 
-        // 1. 优先尝试零侵入 Accessibility API（原生应用、Safari、已启用无障碍树的 Chrome/Electron）
-        if let axText = readSelectedTextViaAccessibility(at: cocoaPoint), !axText.isEmpty {
+        // 1. 优先尝试零侵入 Accessibility API（原生应用、Safari、已预热无障碍树的 Chrome/Electron）
+        if let axText = readSelectedTextViaAccessibility(at: cocoaPoint, fallbackPoint: fallbackPoint), !axText.isEmpty {
+            return axText
+        }
+
+        // 浏览器或网页浮层刚在 mouseUp 触发 DOM 选区提交时，稍等 45ms 再读一次 AX，大幅降低回退模拟复制的概率
+        try? await Task.sleep(for: .milliseconds(45))
+        guard !Task.isCancelled else { return nil }
+        if let axText = readSelectedTextViaAccessibility(at: cocoaPoint, fallbackPoint: fallbackPoint), !axText.isEmpty {
             return axText
         }
 
         // 2. 仅在明确允许探测的应用中做一次无痕复制验真；若剪贴板未发生变化则返回 nil
         guard allowSilentCopyProbe else { return nil }
-        return await probeSelectedTextViaSilentCopy(initialDelayMs: 25)
+        return await probeSelectedTextViaSilentCopy(initialDelayMs: 20)
     }
 
     // MARK: - Accessibility 深度读选区
 
-    func readSelectedTextViaAccessibility(at cocoaPoint: NSPoint?) -> String? {
-        if let app = NSWorkspace.shared.frontmostApplication {
-            AXHelper.ensureEnhancedAccessibility(for: app)
+    func readSelectedTextViaAccessibility(at cocoaPoint: NSPoint?, fallbackPoint: NSPoint? = nil) -> String? {
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        if let frontApp {
+            AXHelper.ensureEnhancedAccessibility(for: frontApp)
         }
 
-        // 路径 A：检查系统当前焦点元素及其父链
-        if let focused = AXHelper.focusedElement(),
-           let text = AXHelper.extractSelectedTextWalkingUp(from: focused, maxDepth: 4) {
+        // 路径 A：检查系统或前台应用当前焦点元素及其父链（深度 12 以穿透网页深层 DOM 到 AXWebArea）
+        if let focused = AXHelper.focusedElement(for: frontApp),
+           let text = AXHelper.extractSelectedTextWalkingUp(from: focused, maxDepth: 12) {
             return text
         }
 
-        // 路径 B：检查鼠标落点正下方的元素及其父链
+        // 路径 B：检查鼠标释放点正下方的元素及其父链
         if let cocoaPoint,
            let hit = AXHelper.elementAtPosition(cocoaPoint),
-           let text = AXHelper.extractSelectedTextWalkingUp(from: hit, maxDepth: 4) {
+           let text = AXHelper.extractSelectedTextWalkingUp(from: hit, maxDepth: 12) {
+            return text
+        }
+
+        // 路径 C：若释放点滑出文本末尾或落到网页自带浮层上，回退检查划词起点元素
+        if let fallbackPoint,
+           let startHit = AXHelper.elementAtPosition(fallbackPoint),
+           let text = AXHelper.extractSelectedTextWalkingUp(from: startHit, maxDepth: 12) {
             return text
         }
 
@@ -93,6 +112,13 @@ final class SelectionCaptureManager {
     // MARK: - 无痕模拟 Cmd+C 探测（快照 -> 复制 -> 校验 changeCount -> 按需还原）
 
     private func probeSelectedTextViaSilentCopy(initialDelayMs: Int) async -> String? {
+        // 若上一次探测刚好处于收尾阶段，短暂等待最多 160ms，避免连续双击/改选被直接吞掉
+        var waited = 0
+        while isProbingSilentCopy && waited < 160 {
+            try? await Task.sleep(for: .milliseconds(20))
+            if Task.isCancelled { return nil }
+            waited += 20
+        }
         guard !isProbingSilentCopy else { return nil }
         isProbingSilentCopy = true
         defer { isProbingSilentCopy = false }
@@ -115,7 +141,7 @@ final class SelectionCaptureManager {
         syntheticCopyResetTask?.cancel()
         sendCommandC()
         syntheticCopyResetTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(45))
+            try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled, let self else { return }
             self.isSendingSyntheticCopy = false
         }

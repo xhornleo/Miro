@@ -60,6 +60,48 @@ private final class OrbHoverState: ObservableObject {
     @Published var isHovered = false
 }
 
+enum SelectionGestureKind: Sendable, Equatable {
+    case multiClick
+    case drag
+    case shiftRangeClick
+}
+
+enum SelectionGestureEvaluator {
+    /// 识别可能产生文本选区的鼠标释放手势：
+    /// 1. 双击 / 三击选词选段；2. 拖拽划选（>=6pt，最长 30s）；3. Shift+单击扩展选区
+    static func classifyMouseUp(
+        clickCount: Int,
+        dragDistance: CGFloat?,
+        duration: TimeInterval,
+        hasDisallowedModifiers: Bool,
+        hasShiftModifier: Bool
+    ) -> SelectionGestureKind? {
+        guard !hasDisallowedModifiers else { return nil }
+        if clickCount >= 2 { return .multiClick }
+        if let dragDistance, dragDistance >= 6, duration >= 0, duration <= 30.0 {
+            return .drag
+        }
+        if hasShiftModifier && clickCount == 1 {
+            return .shiftRangeClick
+        }
+        return nil
+    }
+
+    /// 过滤触控板轻触惯性微滚，避免抬手瞬间的 1~3px 抖动误杀刚发起的划词验真
+    static func shouldDismissOnScroll(
+        deltaX: CGFloat,
+        deltaY: CGFloat,
+        isOrbVisible: Bool,
+        isMomentumPhase: Bool
+    ) -> Bool {
+        let magnitude = hypot(deltaX, deltaY)
+        if !isOrbVisible {
+            return !isMomentumPhase && magnitude >= 12
+        }
+        return magnitude >= 4
+    }
+}
+
 /// 划词后在鼠标旁浮现的微型液态棱镜触发光珠：严格校验确实存在选中文本后才出现，杜绝滑条、滚动条、目录、按钮等误触
 @MainActor
 final class SelectionOrbController {
@@ -76,6 +118,7 @@ final class SelectionOrbController {
     private var mouseUpMonitor: Any?
     private var mouseMoveMonitor: Any?
     private var dismissEventMonitor: Any?
+    private var appActivateObserver: NSObjectProtocol?
 
     private var mouseDownLocation: NSPoint?
     private var mouseDownTime: Date = .distantPast
@@ -103,12 +146,16 @@ final class SelectionOrbController {
         "AXStaticText", "AXTextArea", "AXTextField", "AXLink", "AXHeading", "AXWebArea"
     ]
 
-    /// 纯粹的交互控件角色（不含容器类 AXWindow/AXList/AXRow/AXCell，避免误杀网页列表与文档中的正常文字）
-    private static let interactiveControlAXRoles: Set<String> = [
-        "AXSlider", "AXValueIndicator", "AXIncrementor", "AXScrollBar", "AXSplitter",
+    /// 拖拽起点专用拦截角色：仅拦截真正会产生假拖拽的滑条、滚动条、分割线、窗口标题栏
+    private static let dragControlAXRoles: Set<String> = [
+        "AXSlider", "AXValueIndicator", "AXIncrementor", "AXScrollBar",
+        "AXSplitter", "AXGrowArea", "AXTitleBar"
+    ]
+
+    /// 点击专用交互控件角色：仅用于拦截双击按钮/工具栏，不拦截正常拖拽划选的释放点（避免知乎/网页自带工具条误杀）
+    private static let clickControlAXRoles: Set<String> = [
         "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton",
-        "AXMenuItem", "AXMenu", "AXToolbar", "AXTabButton", "AXTitleBar",
-        "AXGrowArea", "AXDisclosureTriangle"
+        "AXMenuItem", "AXMenu", "AXToolbar", "AXTabButton", "AXDisclosureTriangle"
     ]
 
     init(
@@ -120,12 +167,16 @@ final class SelectionOrbController {
         self.selectionManager = selectionManager
         self.onTriggerWithText = onTriggerWithText
         installMonitors()
+        installAppActivationWarmer()
     }
 
     deinit {
         [mouseDownMonitor, mouseUpMonitor, mouseMoveMonitor, dismissEventMonitor]
             .compactMap { $0 }
             .forEach(NSEvent.removeMonitor)
+        if let appActivateObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appActivateObserver)
+        }
     }
 
     func hide() {
@@ -170,7 +221,44 @@ final class SelectionOrbController {
                 if event.type == .keyDown && self.selectionManager.isSendingSyntheticCopy {
                     return
                 }
+                if event.type == .scrollWheel {
+                    let isVisible = self.orbPanel?.isVisible ?? false
+                    let isMomentum = !event.momentumPhase.isEmpty
+                    if !SelectionGestureEvaluator.shouldDismissOnScroll(
+                        deltaX: event.scrollingDeltaX,
+                        deltaY: event.scrollingDeltaY,
+                        isOrbVisible: isVisible,
+                        isMomentumPhase: isMomentum
+                    ) {
+                        return
+                    }
+                }
                 self.hide()
+            }
+        }
+    }
+
+    /// 切换到浏览器/Electron 应用时主动预热 AX 无障碍树，避免首次划词时 AX 尚未就绪
+    private func installAppActivationWarmer() {
+        if settings.selectionOrbEnabled,
+           SelectionCaptureManager.hasAccessibilityPermission(prompt: false),
+           let front = NSWorkspace.shared.frontmostApplication {
+            AXHelper.ensureEnhancedAccessibility(for: front)
+        }
+
+        appActivateObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+                return
+            }
+            MainActor.assumeIsolated {
+                guard let self,
+                      self.settings.selectionOrbEnabled,
+                      SelectionCaptureManager.hasAccessibilityPermission(prompt: false) else { return }
+                AXHelper.ensureEnhancedAccessibility(for: app)
             }
         }
     }
@@ -197,17 +285,22 @@ final class SelectionOrbController {
         mouseDownLocation = nil
 
         guard settings.selectionOrbEnabled, !NSApp.isActive else { return }
-        guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return }
 
         let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         guard !Self.ignoredBundleIDs.contains(frontBundle) else { return }
 
-        let dragDistance = downLoc.map { hypot(upLoc.x - $0.x, upLoc.y - $0.y) } ?? 0
+        let dragDistance = downLoc.map { hypot(upLoc.x - $0.x, upLoc.y - $0.y) }
         let duration = Date().timeIntervalSince(mouseDownTime)
-        let isDoubleClickWord = event.clickCount == 2
-        let isDragSelection = downLoc != nil && dragDistance >= 12 && duration >= 0.05 && duration <= 5.0
-
-        guard isDoubleClickWord || isDragSelection else { return }
+        let disallowedMods = !event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+        guard let gesture = SelectionGestureEvaluator.classifyMouseUp(
+            clickCount: event.clickCount,
+            dragDistance: dragDistance,
+            duration: duration,
+            hasDisallowedModifiers: disallowedMods,
+            hasShiftModifier: event.modifierFlags.contains(.shift)
+        ) else {
+            return
+        }
         guard SelectionCaptureManager.hasAccessibilityPermission(prompt: false) else { return }
 
         if let screen = NSScreen.screens.first(where: { NSMouseInRect(upLoc, $0.frame, false) }),
@@ -215,9 +308,18 @@ final class SelectionOrbController {
             return
         }
 
-        // 先快速拦截起点或终点直接落在滑条、滚动条、按钮等纯交互控件上的操作
-        if isHitPointInteractiveControl(at: upLoc) { return }
-        if let downLoc, isHitPointInteractiveControl(at: downLoc) { return }
+        // 精细化拦截：拖拽仅拦截起点落在滑条/滚动条/标题栏等拖拽控件，不拦截网页释放点附近按钮或浮层工具栏
+        switch gesture {
+        case .drag:
+            if let downLoc, isHitPointControl(at: downLoc, roles: Self.dragControlAXRoles, checkParent: true) {
+                return
+            }
+        case .multiClick, .shiftRangeClick:
+            let clickRoles = Self.dragControlAXRoles.union(Self.clickControlAXRoles)
+            if isHitPointControl(at: upLoc, roles: clickRoles, checkParent: false) {
+                return
+            }
+        }
 
         let allowSilentCopy = !Self.noSilentCopyBundleKeywords.contains {
             frontBundle.localizedCaseInsensitiveContains($0)
@@ -227,11 +329,12 @@ final class SelectionOrbController {
         verifyTask?.cancel()
         verifyTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            try? await Task.sleep(for: .milliseconds(30))
+            try? await Task.sleep(for: .milliseconds(25))
             guard !Task.isCancelled, !NSApp.isActive else { return }
 
             guard let verifiedText = await self.selectionManager.verifyRealSelectedText(
                 at: upLoc,
+                fallbackPoint: downLoc,
                 allowSilentCopyProbe: allowSilentCopy
             ), !verifiedText.isEmpty else {
                 return
@@ -239,23 +342,26 @@ final class SelectionOrbController {
 
             guard !Task.isCancelled, !NSApp.isActive else { return }
             self.cachedSelectedText = verifiedText
-            self.showOrb(near: upLoc)
+            let currentMouse = NSEvent.mouseLocation
+            let anchor = hypot(currentMouse.x - upLoc.x, currentMouse.y - upLoc.y) <= 140 ? currentMouse : upLoc
+            self.showOrb(near: anchor)
         }
     }
 
-    private func isHitPointInteractiveControl(at cocoaPoint: NSPoint) -> Bool {
+    private func isHitPointControl(at cocoaPoint: NSPoint, roles: Set<String>, checkParent: Bool) -> Bool {
         guard let hitElement = AXHelper.elementAtPosition(cocoaPoint) else { return false }
 
         // 若直接命中文本/网页节点，立刻放行
         if let firstRole = AXHelper.copyStringAttribute(kAXRoleAttribute, from: hitElement) {
             if Self.textElementAXRoles.contains(firstRole) { return false }
-            if Self.interactiveControlAXRoles.contains(firstRole) { return true }
+            if roles.contains(firstRole) { return true }
         }
 
-        // 仅再往上检查 1 层直接父级，用于识别嵌套在滑条里的 thumb 子元素
-        if let parent = AXHelper.copyParent(of: hitElement),
+        // 仅在拖拽控件检查时再往上查 1 层直接父级，用于识别滑条/滚动条里的 thumb 子元素
+        if checkParent,
+           let parent = AXHelper.copyParent(of: hitElement),
            let parentRole = AXHelper.copyStringAttribute(kAXRoleAttribute, from: parent),
-           Self.interactiveControlAXRoles.contains(parentRole) {
+           roles.contains(parentRole) {
             return true
         }
 
@@ -317,9 +423,12 @@ final class SelectionOrbController {
         let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let marginOffset = (panelSize - 32) / 2
+        // 默认落在鼠标右下方，主动避开网页划词后通常弹在选区正上方的内置工具栏；靠近屏幕底部时自动翻到上方
+        let preferredY = mouse.y - 34 - marginOffset
+        let resolvedY = preferredY >= visible.minY + 6 ? preferredY : (mouse.y + 12 - marginOffset)
         let origin = NSPoint(
-            x: min(max(mouse.x + 12 - marginOffset, visible.minX + 6), visible.maxX - panelSize - 6),
-            y: min(max(mouse.y + 8 - marginOffset, visible.minY + 6), visible.maxY - panelSize - 6)
+            x: min(max(mouse.x + 14 - marginOffset, visible.minX + 6), visible.maxX - panelSize - 6),
+            y: min(max(resolvedY, visible.minY + 6), visible.maxY - panelSize - 6)
         )
 
         panel.setFrameOrigin(origin)
@@ -349,7 +458,7 @@ final class SelectionOrbController {
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = false
         panel.acceptsMouseMovedEvents = true
-        panel.level = .floating
+        panel.level = .popUpMenu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
 
         let tracker = HoverTrackingView(frame: frame)

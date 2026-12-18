@@ -17,13 +17,15 @@ enum AXHelper {
     private static var enhancedAppIdentities = Set<EnhancedAppIdentity>()
     private static var terminationObserver: NSObjectProtocol?
 
-    /// 支持通过标准 AXEnhancedUserInterface 暴露完整无障碍选区的浏览器与 Electron 应用前缀
+    /// 支持通过 AXEnhancedUserInterface / AXManualAccessibility 暴露完整无障碍选区的浏览器与 Electron/WebView 应用
     private static let enhancedAXBundlePrefixes: [String] = [
-        "com.google.Chrome", "company.thebrowser.Browser", "com.microsoft.edgemac",
-        "com.brave.Browser", "com.vivaldi.Vivaldi", "com.operasoftware.Opera",
-        "org.mozilla.firefox", "app.zen-browser", "com.microsoft.VSCode",
-        "com.todesktop", "com.electron", "md.obsidian",
-        "notion.id", "com.larksuite", "com.bytedance.feishu"
+        "com.google.Chrome", "org.chromium", "company.thebrowser",
+        "com.microsoft.edgemac", "com.brave.Browser", "com.vivaldi.Vivaldi",
+        "com.operasoftware.Opera", "org.mozilla.firefox", "app.zen-browser",
+        "com.kagi.kagimacOS", "com.openai.atlas", "ai.perplexity.comet",
+        "com.microsoft.VSCode", "com.todesktop", "com.electron",
+        "md.obsidian", "notion.id", "com.larksuite", "com.bytedance.feishu",
+        "com.tencent.xinWeChat", "dev.zed.Zed", "com.exafunction", "ego"
     ]
 
     private static func asAXUIElement(_ ref: CFTypeRef?) -> AXUIElement? {
@@ -62,12 +64,22 @@ enum AXHelper {
         return hitRef
     }
 
-    static func focusedElement() -> AXUIElement? {
+    static func focusedElement(for app: NSRunningApplication? = nil) -> AXUIElement? {
         var focusedRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success else {
-            return nil
+        if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+           let element = asAXUIElement(focusedRef) {
+            return element
         }
-        return asAXUIElement(focusedRef)
+        // 部分 Chromium / WebKit 沙箱进程通过 systemWide 取焦点会失败，回退直查前台应用元素
+        if let pid = (app ?? NSWorkspace.shared.frontmostApplication)?.processIdentifier {
+            let appElement = AXUIElementCreateApplication(pid)
+            var appFocusedRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &appFocusedRef) == .success,
+               let element = asAXUIElement(appFocusedRef) {
+                return element
+            }
+        }
+        return nil
     }
 
     static func copyStringAttribute(_ attribute: String, from element: AXUIElement) -> String? {
@@ -86,13 +98,38 @@ enum AXHelper {
         return asAXUIElement(parentRef)
     }
 
-    static func extractSelectedTextWalkingUp(from startElement: AXUIElement, maxDepth: Int = 4) -> String? {
+    /// 兼容 Safari / WebKit / Chromium 网页选区：除标准 kAXSelectedTextAttribute 外，
+    /// 同步支持 AXSelectedTextMarkerRange -> AXStringForTextMarkerRange 参数化属性读取
+    static func copySelectedText(from element: AXUIElement) -> String? {
+        if let raw = copyStringAttribute(kAXSelectedTextAttribute, from: element) {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+
+        var markerRangeRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, "AXSelectedTextMarkerRange" as CFString, &markerRangeRef) == .success,
+           let markerRange = markerRangeRef {
+            var stringRef: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(
+                element,
+                "AXStringForTextMarkerRange" as CFString,
+                markerRange,
+                &stringRef
+            ) == .success, let raw = stringRef as? String {
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
+            }
+        }
+
+        return nil
+    }
+
+    static func extractSelectedTextWalkingUp(from startElement: AXUIElement, maxDepth: Int = 12) -> String? {
         var current: AXUIElement? = startElement
         for _ in 0..<maxDepth {
             guard let element = current else { break }
-            if let raw = copyStringAttribute(kAXSelectedTextAttribute, from: element) {
-                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { return trimmed }
+            if let text = copySelectedText(from: element) {
+                return text
             }
             current = copyParent(of: element)
         }
@@ -118,8 +155,9 @@ enum AXHelper {
         }
 
         let appElement = AXUIElementCreateApplication(identity.pid)
-        let status = AXUIElementSetAttributeValue(appElement, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-        if status == .success {
+        let enhancedStatus = AXUIElementSetAttributeValue(appElement, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        let manualStatus = AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        if enhancedStatus == .success || manualStatus == .success {
             enhancedAppIdentities.insert(identity)
         }
     }
