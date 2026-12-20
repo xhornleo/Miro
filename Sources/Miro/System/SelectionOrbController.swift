@@ -87,6 +87,25 @@ enum SelectionGestureEvaluator {
         return nil
     }
 
+    /// 为双击（clickCount == 2）预留三击连击窗口，避免双击后立刻弹窗或发模拟 Cmd+C 打断连续三击选中整句/整条 URL；
+    /// 拖拽、Shift 扩展选区以及已完成三击（clickCount >= 3）仍保持即时响应。
+    static func verificationDelayMilliseconds(
+        for gesture: SelectionGestureKind,
+        clickCount: Int,
+        doubleClickInterval: TimeInterval
+    ) -> Int {
+        switch gesture {
+        case .drag, .shiftRangeClick:
+            return 25
+        case .multiClick:
+            if clickCount == 2 {
+                let clamped = min(max(doubleClickInterval * 0.68, 0.26), 0.38)
+                return Int((clamped * 1000).rounded())
+            }
+            return 35
+        }
+    }
+
     /// 过滤触控板轻触惯性微滚，避免抬手瞬间的 1~3px 抖动误杀刚发起的划词验真
     static func shouldDismissOnScroll(
         deltaX: CGFloat,
@@ -325,11 +344,17 @@ final class SelectionOrbController {
             frontBundle.localizedCaseInsensitiveContains($0)
         }
 
+        let verifyDelayMs = SelectionGestureEvaluator.verificationDelayMilliseconds(
+            for: gesture,
+            clickCount: event.clickCount,
+            doubleClickInterval: NSEvent.doubleClickInterval
+        )
+
         // 严格验真：必须实打实拿到非空选中文本，才允许弹出浮标
         verifyTask?.cancel()
         verifyTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            try? await Task.sleep(for: .milliseconds(25))
+            try? await Task.sleep(for: .milliseconds(verifyDelayMs))
             guard !Task.isCancelled, !NSApp.isActive else { return }
 
             guard let verifiedText = await self.selectionManager.verifyRealSelectedText(
@@ -424,8 +449,8 @@ final class SelectionOrbController {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let marginOffset = (panelSize - 32) / 2
         let origin = NSPoint(
-            x: min(max(mouse.x + 12 - marginOffset, visible.minX + 6), visible.maxX - panelSize - 6),
-            y: min(max(mouse.y + 8 - marginOffset, visible.minY + 6), visible.maxY - panelSize - 6)
+            x: min(max(mouse.x + 16 - marginOffset, visible.minX + 6), visible.maxX - panelSize - 6),
+            y: min(max(mouse.y + 14 - marginOffset, visible.minY + 6), visible.maxY - panelSize - 6)
         )
 
         panel.setFrameOrigin(origin)

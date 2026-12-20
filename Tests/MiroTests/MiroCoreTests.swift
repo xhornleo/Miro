@@ -822,5 +822,13 @@ final class MiroCoreTests: XCTestCase {
         // 浮标显示中，微小 1~3px 抖动不误关，明显滚动关闭
         XCTAssertFalse(SelectionGestureEvaluator.shouldDismissOnScroll(deltaX: 1, deltaY: 2, isOrbVisible: true, isMomentumPhase: false))
         XCTAssertTrue(SelectionGestureEvaluator.shouldDismissOnScroll(deltaX: 0, deltaY: 6, isOrbVisible: true, isMomentumPhase: false))
+
+        // 双击需预留三击窗口（260~380ms），避免打断连续三击选整句；三击与拖拽保持即时响应
+        XCTAssertEqual(SelectionGestureEvaluator.verificationDelayMilliseconds(for: .drag, clickCount: 1, doubleClickInterval: 0.5), 25)
+        XCTAssertEqual(SelectionGestureEvaluator.verificationDelayMilliseconds(for: .shiftRangeClick, clickCount: 1, doubleClickInterval: 0.5), 25)
+        XCTAssertEqual(SelectionGestureEvaluator.verificationDelayMilliseconds(for: .multiClick, clickCount: 2, doubleClickInterval: 0.5), 340)
+        XCTAssertEqual(SelectionGestureEvaluator.verificationDelayMilliseconds(for: .multiClick, clickCount: 2, doubleClickInterval: 0.2), 260)
+        XCTAssertEqual(SelectionGestureEvaluator.verificationDelayMilliseconds(for: .multiClick, clickCount: 2, doubleClickInterval: 1.0), 380)
+        XCTAssertEqual(SelectionGestureEvaluator.verificationDelayMilliseconds(for: .multiClick, clickCount: 3, doubleClickInterval: 0.5), 35)
     }
 }
