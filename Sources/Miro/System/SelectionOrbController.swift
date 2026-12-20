@@ -217,7 +217,8 @@ final class SelectionOrbController {
             let loc = NSEvent.mouseLocation
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if let panel = self.orbPanel, panel.isVisible, !panel.frame.contains(loc) {
+                if let panel = self.orbPanel, panel.isVisible,
+                   hypot(loc.x - self.orbCenterLocation.x, loc.y - self.orbCenterLocation.y) > 20 {
                     self.hide()
                 }
                 self.verifyTask?.cancel()
@@ -305,7 +306,9 @@ final class SelectionOrbController {
 
         guard settings.selectionOrbEnabled, !NSApp.isActive else { return }
 
-        let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        let frontBundle = frontApp?.bundleIdentifier ?? ""
+        let expectedFrontPID = frontApp?.processIdentifier
         guard !Self.ignoredBundleIDs.contains(frontBundle) else { return }
 
         let dragDistance = downLoc.map { hypot(upLoc.x - $0.x, upLoc.y - $0.y) }
@@ -352,10 +355,20 @@ final class SelectionOrbController {
 
         // 严格验真：必须实打实拿到非空选中文本，才允许弹出浮标
         verifyTask?.cancel()
+        let clickCount = event.clickCount
         verifyTask = Task { @MainActor [weak self] in
             guard let self else { return }
             try? await Task.sleep(for: .milliseconds(verifyDelayMs))
-            guard !Task.isCancelled, !NSApp.isActive else { return }
+            guard !Task.isCancelled, !NSApp.isActive,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == expectedFrontPID else { return }
+
+            // 若双击等待三击期间光标已大幅移走，说明用户已放弃该词，避免在远处闪现幽灵浮标
+            if gesture == .multiClick && clickCount == 2 {
+                let mouseAfterWait = NSEvent.mouseLocation
+                if hypot(mouseAfterWait.x - upLoc.x, mouseAfterWait.y - upLoc.y) > 220 {
+                    return
+                }
+            }
 
             guard let verifiedText = await self.selectionManager.verifyRealSelectedText(
                 at: upLoc,
@@ -365,7 +378,8 @@ final class SelectionOrbController {
                 return
             }
 
-            guard !Task.isCancelled, !NSApp.isActive else { return }
+            guard !Task.isCancelled, !NSApp.isActive,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == expectedFrontPID else { return }
             self.cachedSelectedText = verifiedText
             let currentMouse = NSEvent.mouseLocation
             let anchor = hypot(currentMouse.x - upLoc.x, currentMouse.y - upLoc.y) <= 140 ? currentMouse : upLoc
