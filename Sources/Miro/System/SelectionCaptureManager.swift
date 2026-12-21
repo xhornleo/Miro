@@ -17,6 +17,10 @@ final class SelectionCaptureManager {
         let snapshot: [[NSPasteboard.PasteboardType: Data]]
     }
 
+    /// 写入合成 CGEvent 的 eventSourceUserData 魔数（ASCII "MIRO"），用于精确区分自身发出的 Cmd+C 与用户真实按键
+    static let syntheticCopyEventTag: Int64 = 0x4D49_524F
+    private static let maxSnapshotPasteboardBytes = 8 * 1024 * 1024
+
     private(set) var isSendingSyntheticCopy = false
 
     private var isProbingSilentCopy = false
@@ -134,9 +138,13 @@ final class SelectionCaptureManager {
         // 若上一轮被取消的探测尚未完成宽限还原且剪贴板已被其迟到的 Cmd+C 写入，先立即还原原剪贴板
         flushPendingRestoreIfNeeded(pb)
 
+        // 若剪贴板正存有超大二进制内容（如高分截图 >8MB），跳过无痕复制探测，避免主线程拷贝卡顿或风险
+        guard let snapshot = snapshotPasteboard(pb, maxTotalBytes: Self.maxSnapshotPasteboardBytes) else {
+            return nil
+        }
+
         probeGeneration &+= 1
         let currentGeneration = probeGeneration
-        let snapshot = snapshotPasteboard(pb)
         let beforeCount = pb.changeCount
 
         isSendingSyntheticCopy = true
@@ -225,16 +233,27 @@ final class SelectionCaptureManager {
         }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
+        keyDown.setIntegerValueField(.eventSourceUserData, value: Self.syntheticCopyEventTag)
+        keyUp.setIntegerValueField(.eventSourceUserData, value: Self.syntheticCopyEventTag)
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
     }
 
-    private func snapshotPasteboard(_ pb: NSPasteboard) -> [[NSPasteboard.PasteboardType: Data]] {
-        (pb.pasteboardItems ?? []).map { item in
-            item.types.reduce(into: [:]) { map, type in
-                if let data = item.data(forType: type) { map[type] = data }
+    private func snapshotPasteboard(_ pb: NSPasteboard, maxTotalBytes: Int) -> [[NSPasteboard.PasteboardType: Data]]? {
+        var totalBytes = 0
+        var result: [[NSPasteboard.PasteboardType: Data]] = []
+        for item in pb.pasteboardItems ?? [] {
+            var map: [NSPasteboard.PasteboardType: Data] = [:]
+            for type in item.types {
+                if let data = item.data(forType: type) {
+                    totalBytes += data.count
+                    if totalBytes > maxTotalBytes { return nil }
+                    map[type] = data
+                }
             }
+            result.append(map)
         }
+        return result
     }
 
     private func restorePasteboard(_ pb: NSPasteboard, snapshot: [[NSPasteboard.PasteboardType: Data]]) {

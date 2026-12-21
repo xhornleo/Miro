@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon
 import SwiftUI
 
 /// 原生 activeAlways 追踪视图：即使 App 处于非激活状态，鼠标滑入光珠也能实时收到 mouseEntered/mouseExited 与单击
@@ -206,8 +207,11 @@ final class SelectionOrbController {
         orbState.isHovered = false
         cachedSelectedText = nil
         guard let panel = orbPanel, panel.isVisible else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            panel.animator().alphaValue = 1
+        }
         panel.orderOut(nil)
-        panel.alphaValue = 1
     }
 
     // MARK: - Global Selection Gesture Detection
@@ -237,9 +241,16 @@ final class SelectionOrbController {
         dismissEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .scrollWheel, .rightMouseDown]) { [weak self] event in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                // 忽略 SelectionCaptureManager 自身发出的无痕模拟 Cmd+C，避免误杀选区验真与剪贴板还原
-                if event.type == .keyDown && self.selectionManager.isSendingSyntheticCopy {
-                    return
+                // 精确忽略 SelectionCaptureManager 自身发出的带魔数标记的无痕 Cmd+C，绝不误吞用户真实按键
+                if event.type == .keyDown {
+                    if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == SelectionCaptureManager.syntheticCopyEventTag {
+                        return
+                    }
+                    let isPlainCmdC = event.keyCode == UInt16(kVK_ANSI_C)
+                        && event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
+                    if self.selectionManager.isSendingSyntheticCopy && isPlainCmdC {
+                        return
+                    }
                 }
                 if event.type == .scrollWheel {
                     let isVisible = self.orbPanel?.isVisible ?? false
@@ -380,8 +391,10 @@ final class SelectionOrbController {
 
             guard !Task.isCancelled, !NSApp.isActive,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == expectedFrontPID else { return }
-            self.cachedSelectedText = verifiedText
             let currentMouse = NSEvent.mouseLocation
+            // 若验真期间用户已将光标大幅移走（>220pt），不再在远处闪现浮标
+            guard hypot(currentMouse.x - upLoc.x, currentMouse.y - upLoc.y) <= 220 else { return }
+            self.cachedSelectedText = verifiedText
             let anchor = hypot(currentMouse.x - upLoc.x, currentMouse.y - upLoc.y) <= 140 ? currentMouse : upLoc
             self.showOrb(near: anchor)
         }
@@ -409,7 +422,16 @@ final class SelectionOrbController {
 
     private func handleGlobalMouseMoved(mouse: NSPoint) {
         guard let panel = orbPanel, panel.isVisible else { return }
-        if !orbState.isHovered && hypot(mouse.x - orbCenterLocation.x, mouse.y - orbCenterLocation.y) > 180 {
+        let dist = hypot(mouse.x - orbCenterLocation.x, mouse.y - orbCenterLocation.y)
+        // 作为 NSTrackingArea 的确定性双保险：即便非激活面板偶发丢 mouseEntered/mouseExited，也能稳定触发悬停翻译
+        if dist <= 19, !orbState.isHovered {
+            handleHoverStateChanged(true)
+            return
+        }
+        if dist > 22, orbState.isHovered {
+            handleHoverStateChanged(false)
+        }
+        if !orbState.isHovered && dist > 180 {
             hide()
         }
     }
@@ -468,10 +490,14 @@ final class SelectionOrbController {
         )
 
         panel.setFrameOrigin(origin)
+        trackingView?.updateTrackingAreas()
         orbCenterLocation = NSPoint(x: origin.x + panelSize / 2, y: origin.y + panelSize / 2)
         installMouseMoveMonitorIfNeeded()
 
-        panel.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            panel.animator().alphaValue = 0
+        }
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.14
@@ -479,6 +505,7 @@ final class SelectionOrbController {
             panel.animator().alphaValue = 1
         }
 
+        // 仅在光标主动移动进入热区时由 handleGlobalMouseMoved / NSTrackingArea 双保险触发，避免贴屏边缘划词时原地误触
         scheduleAutoDismiss(seconds: 4.2)
     }
 

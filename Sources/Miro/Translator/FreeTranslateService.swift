@@ -210,6 +210,11 @@ actor FreeTranslateService {
     }
 
     private static func extractGoogleSourceTransliteration(from rows: [Any], original: String) -> String? {
+        // 仅对短词/短语显示注音（如中文拼音、日语罗马音），避免整句显示冗长拼音
+        guard original.count <= 16,
+              original.rangeOfCharacter(from: CharacterSet(charactersIn: "。！？.!?，,；;:\n")) == nil else {
+            return nil
+        }
         for case let row as [Any] in rows {
             guard row.count >= 4, row[0] is NSNull, let raw = row[3] as? String else { continue }
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)

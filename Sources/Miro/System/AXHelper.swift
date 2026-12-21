@@ -51,8 +51,9 @@ enum AXHelper {
     }
 
     static func quartzPoint(from cocoaPoint: NSPoint) -> CGPoint? {
-        guard let mainHeight = NSScreen.screens.first?.frame.height else { return nil }
-        return CGPoint(x: cocoaPoint.x, y: mainHeight - cocoaPoint.y)
+        let primary = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first
+        guard let primaryMaxY = primary?.frame.maxY else { return nil }
+        return CGPoint(x: cocoaPoint.x, y: primaryMaxY - cocoaPoint.y)
     }
 
     static func elementAtPosition(_ cocoaPoint: NSPoint) -> AXUIElement? {

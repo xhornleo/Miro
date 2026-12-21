@@ -15,19 +15,38 @@ struct PhoneticInfo: Equatable, Sendable {
 /// 零延迟本地词典音标查询（基于 macOS 内置 Oxford / Apple 词典，离线 <1ms，兼容免费与所有第三方 AI 引擎）
 enum LocalPhoneticLookup {
     private static let trimPunctuation = CharacterSet(charactersIn: " \t\n\r\"'“”‘’.,!?;:()[]{}<>《》【】")
+    private static let cacheLock = NSLock()
+    private static nonisolated(unsafe) var cache: [String: PhoneticInfo?] = [:]
+    private static let maxCacheEntries = 256
 
     static func lookup(_ rawText: String) -> PhoneticInfo? {
         let cleaned = rawText.trimmingCharacters(in: trimPunctuation)
         guard isEligibleEnglishWord(cleaned) else { return nil }
 
+        let cacheKey = cleaned.lowercased()
+        cacheLock.lock()
+        if let cached = cache[cacheKey] {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
+        let resolved: PhoneticInfo?
         if let info = querySystemDictionary(cleaned) {
-            return info
+            resolved = info
+        } else if cacheKey != cleaned, let info = querySystemDictionary(cacheKey) {
+            resolved = info
+        } else {
+            resolved = nil
         }
-        let lowered = cleaned.lowercased()
-        if lowered != cleaned, let info = querySystemDictionary(lowered) {
-            return info
+
+        cacheLock.lock()
+        if cache.count >= maxCacheEntries {
+            cache.removeAll(keepingCapacity: true)
         }
-        return nil
+        cache[cacheKey] = resolved
+        cacheLock.unlock()
+        return resolved
     }
 
     static func isEligibleEnglishWord(_ text: String) -> Bool {
