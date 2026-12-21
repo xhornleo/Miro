@@ -555,6 +555,12 @@ struct SettingsView: View {
                 pickerRow(.panelPositionTitle, .panelPositionDesc, id: "panelPos", selection: $settings.panelPositionMode, options: PanelPositionMode.allCases, label: \.localizedName, style: .segmented, width: 230)
                 Divider().opacity(0.25)
                 pickerRow(
+                    .nativeLanguageTitle, .nativeLanguageDesc, id: "nativeLang",
+                    selection: $settings.nativeLanguage,
+                    options: TargetLanguage.allCases, label: \.localizedNativeOptionName, style: .menu, width: 150
+                )
+                Divider().opacity(0.25)
+                pickerRow(
                     .defaultTargetLangTitle, .defaultTargetLangDesc, id: "targetLang",
                     selection: Binding(
                         get: { settings.hasUserCustomizedTargetLanguage ? settings.targetLanguage : .auto },

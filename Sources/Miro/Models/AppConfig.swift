@@ -63,6 +63,11 @@ enum TargetLanguage: String, CaseIterable, Codable, Identifiable {
         self == .auto ? L10n.t(.autoDetect) : displayName
     }
 
+    @MainActor
+    var localizedNativeOptionName: String {
+        self == .auto ? L10n.t(.followSystem) : displayName
+    }
+
     var shortLabel: String {
         Self.metadata[self]?.shortLabel ?? "AUTO"
     }
@@ -269,6 +274,7 @@ private struct PersistedSettings: Codable {
     var selectedEngine: SelectedEngine = .free
     var freeProvider: FreeProviderPreference = .auto
     var sourceLanguage: TargetLanguage = .auto
+    var nativeLanguage: TargetLanguage = .auto
     var targetLanguage: TargetLanguage = TargetLanguage.systemPreferred()
     var hasUserCustomizedTargetLanguage: Bool = false
     var appLanguage: AppLanguage = .system
@@ -294,10 +300,12 @@ private extension PersistedSettings {
         selectedEngine = c.decode(.selectedEngine, default: .free)
         freeProvider = c.decode(.freeProvider, default: .auto)
         sourceLanguage = c.decode(.sourceLanguage, default: .auto)
+        nativeLanguage = c.decode(.nativeLanguage, default: .auto)
         hasUserCustomizedTargetLanguage = c.decode(.hasUserCustomizedTargetLanguage, default: false)
+        let effectiveNative = nativeLanguage == .auto ? TargetLanguage.systemPreferred() : nativeLanguage
         let decodedTarget = c.decode(.targetLanguage, default: TargetLanguage.auto)
         targetLanguage = (hasUserCustomizedTargetLanguage && decodedTarget != .auto)
-            ? decodedTarget : TargetLanguage.systemPreferred()
+            ? decodedTarget : effectiveNative
         appLanguage = c.decode(.appLanguage, default: .system)
         glassAppearance = c.decode(.glassAppearance, default: .regular)
         colorMode = c.decode(.colorMode, default: .system)
@@ -323,6 +331,19 @@ final class AppSettings: ObservableObject {
     @Published var selectedEngine: SelectedEngine = .free { didSet { save() } }
     @Published var freeProvider: FreeProviderPreference = .auto { didSet { save() } }
     @Published var sourceLanguage: TargetLanguage = .auto { didSet { save() } }
+    @Published var nativeLanguage: TargetLanguage = .auto {
+        didSet {
+            guard !isLoading else { return }
+            if !hasUserCustomizedTargetLanguage {
+                let effectiveNative = resolvedNativeLanguage
+                if targetLanguage != effectiveNative {
+                    performBatchUpdate { targetLanguage = effectiveNative }
+                    return
+                }
+            }
+            save()
+        }
+    }
     @Published var targetLanguage: TargetLanguage = TargetLanguage.systemPreferred() { didSet { save() } }
     @Published var hasUserCustomizedTargetLanguage: Bool = false { didSet { save() } }
     @Published var appLanguage: AppLanguage = .system { didSet { save() } }
@@ -376,12 +397,17 @@ final class AppSettings: ObservableObject {
         activeCustomModel?.name ?? L10n.t(.freeTranslate)
     }
 
+    /// 用户母语（默认跟随 macOS 系统语言，用于外语侧音标、默认朗读与自动互译方向）
+    var resolvedNativeLanguage: TargetLanguage {
+        nativeLanguage == .auto ? TargetLanguage.systemPreferred() : nativeLanguage
+    }
+
     /// 用户手动切换目标语言时调用：记忆住用户选择，后续启动不再自动读取系统语言
     func setUserTargetLanguage(_ language: TargetLanguage) {
         performBatchUpdate {
             if language == .auto {
                 hasUserCustomizedTargetLanguage = false
-                targetLanguage = TargetLanguage.systemPreferred()
+                targetLanguage = resolvedNativeLanguage
             } else {
                 hasUserCustomizedTargetLanguage = true
                 targetLanguage = language
@@ -438,8 +464,9 @@ final class AppSettings: ObservableObject {
         selectedEngine = decoded.selectedEngine
         freeProvider = decoded.freeProvider
         sourceLanguage = decoded.sourceLanguage
+        nativeLanguage = decoded.nativeLanguage
         hasUserCustomizedTargetLanguage = decoded.hasUserCustomizedTargetLanguage
-        targetLanguage = decoded.hasUserCustomizedTargetLanguage ? decoded.targetLanguage : TargetLanguage.systemPreferred()
+        targetLanguage = decoded.hasUserCustomizedTargetLanguage ? decoded.targetLanguage : resolvedNativeLanguage
         appLanguage = decoded.appLanguage
         glassAppearance = decoded.glassAppearance
         colorMode = decoded.colorMode
@@ -481,7 +508,7 @@ final class AppSettings: ObservableObject {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let payload = PersistedSettings(
                 selectedEngine: selectedEngine, freeProvider: freeProvider,
-                sourceLanguage: sourceLanguage, targetLanguage: targetLanguage,
+                sourceLanguage: sourceLanguage, nativeLanguage: nativeLanguage, targetLanguage: targetLanguage,
                 hasUserCustomizedTargetLanguage: hasUserCustomizedTargetLanguage,
                 appLanguage: appLanguage, glassAppearance: glassAppearance, colorMode: colorMode,
                 prismTheme: prismTheme, panelPositionMode: panelPositionMode,

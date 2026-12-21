@@ -63,6 +63,8 @@
   "modeDark": "Oscuro",
   "modeLight": "Claro",
   "modelModalSubtitle": "Compatible con cualquier API OpenAI Chat Completions",
+  "nativeLanguageDesc": "Define la fonética extranjera, la lectura predeterminada y la dirección automática",
+  "nativeLanguageTitle": "Idioma materno",
   "newModel": "Nuevo modelo",
   "openSettingsShort": "Activar",
   "orbEnableDesc": "Aparece junto al texto seleccionado en navegadores y editores",

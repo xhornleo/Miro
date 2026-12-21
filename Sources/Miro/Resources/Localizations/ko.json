@@ -63,6 +63,8 @@
   "modeDark": "다크",
   "modeLight": "라이트",
   "modelModalSubtitle": "모든 OpenAI 호환 Chat Completions 엔드포인트를 지원합니다",
+  "nativeLanguageDesc": "외국어 발음 기호, 기본 음성 읽기 및 자동 번역 방향 판별에 사용",
+  "nativeLanguageTitle": "모국어",
   "newModel": "모델 추가",
   "openSettingsShort": "허용하기",
   "orbEnableDesc": "브라우저나 문서에서 텍스트를 선택하면 커서 옆에 작은 오브가 나타납니다",

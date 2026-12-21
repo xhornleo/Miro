@@ -89,7 +89,7 @@ enum L10nKey: String, CaseIterable {
     case glassStyleTitle, glassStyleDesc, glassRegular, glassClear
     case accentThemeTitle, themeGlacier, themeAurora, themeAmber, themeMonochrome
     case panelPositionTitle, panelPositionDesc, posNearCursor, posScreenCenter
-    case defaultTargetLangTitle, defaultTargetLangDesc
+    case nativeLanguageTitle, nativeLanguageDesc, defaultTargetLangTitle, defaultTargetLangDesc
 
     // 自动更新
     case updateCardTitle, updateAutoCheckTitle, updateAutoCheckDesc

@@ -109,15 +109,15 @@ final class TranslationViewModel: ObservableObject {
     private var trimmedSourceText: String { sourceText.trimmingCharacters(in: .whitespacesAndNewlines) }
     var isSpeaking: Bool { speakingSide != nil }
 
-    /// 智能判定默认优先朗读哪一侧：优先朗读外语（非系统母语）那一侧
+    /// 智能判定默认优先朗读哪一侧：优先朗读外语（非用户母语）那一侧
     var primarySpeechSide: SpeechSide {
         let trimmed = trimmedSourceText
         guard !trimmed.isEmpty else { return .target }
-        let systemLang = TargetLanguage.systemPreferred()
+        let nativeLang = settings.resolvedNativeLanguage
         let sourceLang = settings.sourceLanguage != .auto
             ? settings.sourceLanguage
             : LanguageDetector.inferTargetLanguageEnum(from: detectedSourceLanguage, fallbackText: trimmed)
-        return (sourceLang == systemLang && resolvedTargetLanguage != systemLang) ? .target : .source
+        return (sourceLang == nativeLang && resolvedTargetLanguage != nativeLang) ? .target : .source
     }
 
     var secondarySpeechSide: SpeechSide { primarySpeechSide == .source ? .target : .source }
@@ -268,7 +268,13 @@ final class TranslationViewModel: ObservableObject {
         }
         lastTranslatedSourceText = trimmed
 
-        let pair = LanguageDetector.resolveLanguagePair(for: trimmed, preferredSource: settings.sourceLanguage, preferredTarget: settings.targetLanguage)
+        let nativeLang = settings.resolvedNativeLanguage
+        let pair = LanguageDetector.resolveLanguagePair(
+            for: trimmed,
+            preferredSource: settings.sourceLanguage,
+            preferredTarget: settings.targetLanguage,
+            systemLanguage: nativeLang
+        )
         let activeEngine = engine ?? settings.selectedEngine
         let source = settings.sourceLanguage
         let target = pair.target
@@ -311,7 +317,8 @@ final class TranslationViewModel: ObservableObject {
                         text: trimmed,
                         source: source == .auto ? pair.source : source,
                         target: target,
-                        config: modelConfig
+                        config: modelConfig,
+                        nativeLanguage: nativeLang
                     ) { [weak self] partialText, partialEntries in
                         guard let self, !Task.isCancelled else { return }
                         self.translatedText = partialText
@@ -319,7 +326,13 @@ final class TranslationViewModel: ObservableObject {
                         self.engineLabel = "\(modelConfig.name) · \(modelConfig.model)"
                     }
                 } else {
-                    result = try await self.freeService.translate(text: trimmed, source: source, target: target, preference: freePref)
+                    result = try await self.freeService.translate(
+                        text: trimmed,
+                        source: source,
+                        target: target,
+                        preference: freePref,
+                        nativeLanguage: nativeLang
+                    )
                 }
 
                 guard !Task.isCancelled else { return }
@@ -366,7 +379,7 @@ final class TranslationViewModel: ObservableObject {
             : LanguageDetector.inferTargetLanguageEnum(from: detectedSourceLanguage, fallbackText: sourceText)
         let currentTarget: TargetLanguage = resolvedTargetLanguage != .auto
             ? resolvedTargetLanguage
-            : (currentSource != .en ? .en : TargetLanguage.systemPreferred())
+            : (currentSource != .en ? .en : settings.resolvedNativeLanguage)
 
         settings.sourceLanguage = currentTarget
         settings.setUserTargetLanguage(currentSource)

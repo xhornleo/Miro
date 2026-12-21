@@ -23,6 +23,7 @@ final class OpenAICompatibleService {
         source: TargetLanguage = .auto,
         target: TargetLanguage,
         config: CustomModelConfig,
+        nativeLanguage: TargetLanguage = TargetLanguage.systemPreferred(),
         onDelta: @escaping @MainActor (String, [DictionaryEntry]) -> Void
     ) async throws -> TranslationResult {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -33,7 +34,12 @@ final class OpenAICompatibleService {
         let isLocalhost = endpoint.host == "127.0.0.1" || endpoint.host == "localhost"
         if apiKey.isEmpty && !isLocalhost { throw TranslationError.missingAPIKey(config.name) }
 
-        let pair = LanguageDetector.resolveLanguagePair(for: trimmed, preferredSource: source, preferredTarget: target)
+        let pair = LanguageDetector.resolveLanguagePair(
+            for: trimmed,
+            preferredSource: source,
+            preferredTarget: target,
+            systemLanguage: nativeLanguage
+        )
         let resolvedTarget = pair.target
         let isWordLike = !trimmed.contains("\n") && trimmed.count <= 32 && trimmed.split(separator: " ").count <= 3
 

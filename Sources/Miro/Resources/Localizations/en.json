@@ -63,6 +63,8 @@
   "modeDark": "Dark",
   "modeLight": "Light",
   "modelModalSubtitle": "Works with any OpenAI-compatible Chat Completions endpoint",
+  "nativeLanguageDesc": "Guides foreign-side phonetics, default speech, and smart auto-translation",
+  "nativeLanguageTitle": "Native Language",
   "newModel": "New Model",
   "openSettingsShort": "Enable",
   "orbEnableDesc": "Appears beside selected text in browsers and editors; toggleable from menu bar",

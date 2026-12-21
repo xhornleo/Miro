@@ -63,6 +63,8 @@
   "modeDark": "深色",
   "modeLight": "淺色",
   "modelModalSubtitle": "相容所有 OpenAI Chat Completions 串流介面",
+  "nativeLanguageDesc": "用於判定外語側音標、預設朗讀語言與自動互譯方向",
+  "nativeLanguageTitle": "我的母語",
   "newModel": "新增模型",
   "openSettingsShort": "前往開啟",
   "orbEnableDesc": "在網頁或文件中選取文字後浮現微型光珠，可於選單列隨時開關",

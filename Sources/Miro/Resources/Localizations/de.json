@@ -63,6 +63,8 @@
   "modeDark": "Dunkel",
   "modeLight": "Hell",
   "modelModalSubtitle": "Kompatibel mit jedem OpenAI Chat Completions Endpunkt",
+  "nativeLanguageDesc": "Steuert fremdsprachige Lautschrift, Standard-Vorlesen und automatische Richtung",
+  "nativeLanguageTitle": "Muttersprache",
   "newModel": "Neues Modell",
   "openSettingsShort": "Aktivieren",
   "orbEnableDesc": "Erscheint neben markiertem Text in Browsern und Editoren",

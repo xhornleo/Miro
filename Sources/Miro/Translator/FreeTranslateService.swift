@@ -18,12 +18,18 @@ actor FreeTranslateService {
         text: String,
         source: TargetLanguage = .auto,
         target: TargetLanguage,
-        preference: FreeProviderPreference
+        preference: FreeProviderPreference,
+        nativeLanguage: TargetLanguage = TargetLanguage.systemPreferred()
     ) async throws -> TranslationResult {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TranslationError.emptyInput }
 
-        let resolvedTarget = LanguageDetector.resolveTargetLanguage(for: trimmed, source: source, preferred: target)
+        let resolvedTarget = LanguageDetector.resolveTargetLanguage(
+            for: trimmed,
+            source: source,
+            preferred: target,
+            systemLanguage: nativeLanguage
+        )
         let startedAt = Date()
 
         switch preference {
@@ -179,10 +185,14 @@ actor FreeTranslateService {
         if includeDictionary {
             if let local = LocalPhoneticLookup.lookup(chunk) {
                 sourcePhonetic = local
-            } else if let translit = Self.extractGoogleSourceTransliteration(from: translationRows, original: chunk) {
+            } else if let translit = Self.extractGoogleTransliteration(from: translationRows, column: 3, original: chunk) {
                 sourcePhonetic = PhoneticInfo(general: translit)
             }
-            targetPhonetic = LocalPhoneticLookup.lookup(translated)
+            if let localTarget = LocalPhoneticLookup.lookup(translated) {
+                targetPhonetic = localTarget
+            } else if let targetTranslit = Self.extractGoogleTransliteration(from: translationRows, column: 2, original: translated) {
+                targetPhonetic = PhoneticInfo(general: targetTranslit)
+            }
         }
 
         var dictEntries: [DictionaryEntry] = []
@@ -209,14 +219,15 @@ actor FreeTranslateService {
         )
     }
 
-    private static func extractGoogleSourceTransliteration(from rows: [Any], original: String) -> String? {
+    /// 从 Google `dt=rm` 返回的注音行提取源文（列 3）或译文（列 2）注音（拼音 / 罗马音等）
+    static func extractGoogleTransliteration(from rows: [Any], column: Int, original: String) -> String? {
         // 仅对短词/短语显示注音（如中文拼音、日语罗马音），避免整句显示冗长拼音
         guard original.count <= 16,
               original.rangeOfCharacter(from: CharacterSet(charactersIn: "。！？.!?，,；;:\n")) == nil else {
             return nil
         }
         for case let row as [Any] in rows {
-            guard row.count >= 4, row[0] is NSNull, let raw = row[3] as? String else { continue }
+            guard row.count > column, row[0] is NSNull, let raw = row[column] as? String else { continue }
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty, trimmed.count <= 48, trimmed.lowercased() != original.lowercased() {
                 return trimmed

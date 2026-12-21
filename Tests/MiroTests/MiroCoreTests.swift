@@ -862,4 +862,62 @@ final class MiroCoreTests: XCTestCase {
         XCTAssertFalse(LocalPhoneticLookup.isEligibleEnglishWord("12345"))
         XCTAssertFalse(LocalPhoneticLookup.isEligibleEnglishWord("你好"))
     }
+
+    func testGoogleTransliterationExtractsBothSourceAndTargetAndSkipsLongSentences() {
+        let rows: [Any] = [
+            ["幽灵", "ghost", NSNull(), NSNull(), 10],
+            [NSNull(), NSNull(), "Yōulíng", "ɡōst"]
+        ]
+        XCTAssertEqual(
+            FreeTranslateService.extractGoogleTransliteration(from: rows, column: 2, original: "幽灵"),
+            "Yōulíng"
+        )
+        XCTAssertEqual(
+            FreeTranslateService.extractGoogleTransliteration(from: rows, column: 3, original: "ghost"),
+            "ɡōst"
+        )
+        // 与原文相同或超过 16 字/带句末标点的整句不展示注音
+        let identicalRows: [Any] = [[NSNull(), NSNull(), "bonjour", "bonjour"]]
+        XCTAssertNil(FreeTranslateService.extractGoogleTransliteration(from: identicalRows, column: 2, original: "bonjour"))
+        XCTAssertNil(FreeTranslateService.extractGoogleTransliteration(from: rows, column: 2, original: "今天天气很好，我们出去散步吧。"))
+    }
+
+    @MainActor
+    func testNativeLanguageDrivesPrimarySpeechSideForGlobalUsers() {
+        let vm = TranslationViewModel()
+        let settings = vm.settings
+        let savedNative = settings.nativeLanguage
+        let savedSource = settings.sourceLanguage
+        let savedTarget = settings.targetLanguage
+        let savedCustomized = settings.hasUserCustomizedTargetLanguage
+        defer {
+            settings.nativeLanguage = savedNative
+            settings.sourceLanguage = savedSource
+            if savedCustomized {
+                settings.setUserTargetLanguage(savedTarget)
+            } else {
+                settings.setUserTargetLanguage(.auto)
+            }
+        }
+
+        settings.sourceLanguage = .auto
+        vm.sourceText = "ghost"
+        vm.detectedSourceLanguage = "EN"
+        vm.resolvedTargetLanguage = .zhCN
+
+        // 中文母语用户：ghost(EN) -> 幽灵(ZH) 优先外语源文侧（英文音标/朗读）
+        settings.nativeLanguage = .zhCN
+        XCTAssertEqual(vm.primarySpeechSide, .source)
+
+        // 英文母语用户：ghost(EN) -> 幽灵(ZH) 优先外语译文侧（中文拼音/朗读）
+        settings.nativeLanguage = .en
+        XCTAssertEqual(vm.primarySpeechSide, .target)
+
+        // 日语母语用户：ありがとう(JA) -> 谢谢(ZH) 优先外语译文侧
+        settings.nativeLanguage = .ja
+        vm.sourceText = "ありがとう"
+        vm.detectedSourceLanguage = "JA"
+        vm.resolvedTargetLanguage = .zhCN
+        XCTAssertEqual(vm.primarySpeechSide, .target)
+    }
 }

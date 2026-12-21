@@ -63,6 +63,8 @@
   "modeDark": "ダーク",
   "modeLight": "ライト",
   "modelModalSubtitle": "OpenAI 互換の Chat Completions API に対応しています",
+  "nativeLanguageDesc": "外国語側の発音記号・既定の読み上げ・自動翻訳方向の判定に使用",
+  "nativeLanguageTitle": "母語",
   "newModel": "モデル追加",
   "openSettingsShort": "設定を開く",
   "orbEnableDesc": "ブラウザやエディタでテキスト選択時に小さなオーブを表示します",
