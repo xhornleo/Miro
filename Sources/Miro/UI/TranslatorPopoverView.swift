@@ -451,23 +451,17 @@ struct TranslatorPopoverView: View {
                 }
             }
         } else {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(viewModel.sourceText)
-                    .font(.system(size: 13.5, weight: .regular))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        isEditingSource = true
-                        DispatchQueue.main.async { panelState.focusToken += 1 }
-                    }
-                    .help(L10n.t(.tooltipClickEdit))
-
-                if let phonetic = viewModel.sourcePhonetic, !phonetic.isEmpty {
-                    phoneticStrip(phonetic, side: .source)
+            Text(viewModel.sourceText)
+                .font(.system(size: 13.5, weight: .regular))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    isEditingSource = true
+                    DispatchQueue.main.async { panelState.focusToken += 1 }
                 }
-            }
+                .help(L10n.t(.tooltipClickEdit))
         }
     }
 
@@ -497,8 +491,8 @@ struct TranslatorPopoverView: View {
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
-                        if isWordHeroMode, let phonetic = viewModel.targetPhonetic, !phonetic.isEmpty {
-                            phoneticStrip(phonetic, side: .target)
+                        if let displayPhonetic = activeHeroPhonetic {
+                            phoneticStrip(displayPhonetic.info, side: displayPhonetic.side)
                         }
                     }
 
@@ -562,6 +556,20 @@ struct TranslatorPopoverView: View {
 
     private var heroTranslationFont: Font {
         isWordHeroMode ? .system(size: 30, weight: .medium, design: .rounded) : .system(size: isShortSentenceMode ? 19.5 : 15.5)
+    }
+
+    /// 始终在结果区展示音标（不受顶部原文是否处于编辑态影响），优先展示非母语那一侧的词典音标
+    private var activeHeroPhonetic: (info: PhoneticInfo, side: TranslationViewModel.SpeechSide)? {
+        let src = viewModel.sourcePhonetic.flatMap { $0.isEmpty ? nil : $0 }
+        let dst = viewModel.targetPhonetic.flatMap { $0.isEmpty ? nil : $0 }
+        if viewModel.primarySpeechSide == .target {
+            if let dst { return (dst, .target) }
+            if let src { return (src, .source) }
+        } else {
+            if let src { return (src, .source) }
+            if let dst { return (dst, .target) }
+        }
+        return nil
     }
 
     @ViewBuilder
