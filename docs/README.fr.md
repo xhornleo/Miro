@@ -32,12 +32,12 @@ Conçu nativement en Swift et SwiftUI pour **macOS 26+**, Miro adopte le langage
 
 ### Liquid Glass flottant multi-îlots
 - **Architecture en verre détaché** : une barre orbitale scindée en haut, une carte éditoriale sans bordure et un dock d’actions flottant, séparés par de véritables espaces d’air qui laissent respirer votre fond d’écran et vos documents.
-- **Métamorphose fluide à deux états** : invoquez Miro sous la forme d’une fine capsule Spotlight de 58 pt pour la saisie rapide ; validez votre texte et regardez-la se déployer avec souplesse en une surface de traduction complète, dotée d’une typographie adaptative et de pastilles de catégories grammaticales.
+- **Métamorphose fluide à deux états** : invoquez Miro sous la forme d’une fine capsule Spotlight de 58 pt pour la saisie rapide ; validez votre texte et regardez-la se déployer en une surface de traduction complète avec typographie adaptative, **phonétique IPA UK / US cliquable** et pastilles grammaticales.
 - **Harmonie Clair et Sombre** : reflets optiques de contour, contrastes et translucidité calibrés avec précision en mode Clair comme en mode Sombre, avec les styles de verre **Standard** et **Transparent** ainsi que quatre teintes réfractives Prism (`Glacier`, `Aurora`, `Amber` et `Pure`).
 
 ### Dock d’actions liquide et élastique
 - **Physique de fusion par glissement** : trois capsules de verre flottantes — `Copier`, `Source | Cible` et `Écouter` — composent un dock liquide élastique sous votre traduction.
-- **Contrôle bilingue sans effort** : saisissez la capsule centrale et glissez vers la gauche pour copier ou vers la droite pour écouter la langue source ou cible, avec une fusion organique du verre, une confirmation émeraude et un spectre acoustique animé en temps réel.
+- **Contrôle bilingue sans effort** : la capsule met automatiquement en avant votre langue étrangère selon votre langue maternelle ; glissez-la vers la gauche pour copier ou vers la droite pour écouter la langue source ou cible, avec fusion organique du verre, confirmation émeraude et spectre acoustique en direct.
 
 <br />
 
@@ -48,24 +48,24 @@ Conçu nativement en Swift et SwiftUI pour **macOS 26+**, Miro adopte le langage
 <br />
 
 ### Orbe optique de traduction au survol
-- **Capture sans clic** : sélectionnez un texte dans un navigateur, un PDF ou un éditeur et l’orbe miniature à double lentille de Miro apparaît près du curseur — passez simplement dessus pour traduire instantanément, sans jamais polluer votre presse-papiers.
-- **Précision vérifiée par l’accessibilité** : l’inspection intelligente de l’interface reconnaît les véritables sélections de texte et ignore automatiquement les clics dans le Finder, les boutons, les curseurs et les éléments non textuels.
+- **Capture sans clic** : sélectionnez un texte dans un navigateur, un PDF ou un éditeur et l’orbe miniature à double lentille de Miro apparaît en haut à droite du curseur — passez simplement dessus pour traduire instantanément, sans jamais polluer votre presse-papiers.
+- **Précision Accessibilité et respect du triple clic** : l’inspection approfondie WebKit/Chromium reconnaît les vraies sélections de texte, préserve la sélection par double et triple clic, et ignore automatiquement le Finder, les boutons et les curseurs.
 
-### Matrice multi-moteurs
-- **Traduction gratuite sans configuration** : prête dès le premier lancement avec Google en moteur principal et bascule de secours automatique, découpage sémantique concurrent pour les textes longs, **cache LRU instantané à 0 ms** et balises grammaticales de dictionnaire pour la recherche de mots isolés.
+### Matrice multi-moteurs et phonétique hors ligne
+- **Traduction gratuite sans configuration** : prête dès le premier lancement avec Google en moteur principal et secours automatique, découpage sémantique concurrent pour les textes longs, **cache LRU instantané à 0 ms**, **phonétique IPA UK / US hors ligne** avec lecture audio au clic et balises grammaticales.
 - **Vos propres modèles IA en streaming** : connectez **DeepSeek**, **OpenRouter**, **Gemini**, **SiliconFlow**, **Ollama** en local ou tout point de terminaison Chat Completions compatible OpenAI, avec diffusion en direct jeton par jeton et test de connexion intégré.
 
-### Détection intelligente sur 12 langues et inversion instantanée
-- **Maîtrise des textes mixtes** : détecte et traduit automatiquement **12 langues** — anglais, chinois simplifié, chinois traditionnel, japonais, coréen, français, allemand, espagnol, portugais, russe, italien et arabe — y compris la prose technique mêlant plusieurs écritures.
+### Détection intelligente sur 12 langues et langue maternelle
+- **Maîtrise des textes mixtes et de la langue maternelle** : détecte et traduit automatiquement **12 langues** — anglais, chinois simplifié, chinois traditionnel, japonais, coréen, français, allemand, espagnol, portugais, russe, italien et arabe — en s’appuyant sur votre **Langue maternelle** pour le routage, la phonétique étrangère et la lecture par défaut.
 - **Inversion bidirectionnelle en un clic** : évite les collisions entre langues identiques et inverse instantanément la langue source et la langue cible.
 
-### Raccourcis globaux personnalisés et gestion fluide des fenêtres
+### Raccourcis globaux, mise à jour native et gestion fluide des fenêtres
 - **Détection des conflits en direct** : enregistrez vos propres raccourcis globaux pour afficher le panneau flottant avec mise au point automatique (`⌥ Space`) et traduire le texte sélectionné (`⌥ D`), appliqués immédiatement avec vérification des conflits.
-- **Priorité intelligente des réglages** : les préférences restent toujours au premier plan lorsqu’elles s’ouvrent au-dessus du panneau flottant et restituent automatiquement votre panneau de traduction à leur fermeture.
-- **Compagnon discret de la barre des menus** : se fond dans la barre des menus macOS avec une icône Retina à double lentille, un bouton de pause en un clic pour l’orbe au survol, une protection contre les doublons d’instance, le lancement natif à l’ouverture de session et **8 langues d’interface localisées**.
+- **Mise à jour automatique intégrée** : vérifie GitHub Releases avec **contrôle SHA-256**, effectue le remplacement atomique et le redémarrage en un clic, puis réconcilie les autorisations d’accessibilité si macOS les réinitialise.
+- **Priorité des réglages et barre des menus** : les préférences restent au premier plan et restituent le panneau de traduction à leur fermeture ; icône Retina double lentille, pause en un clic de l’orbe, instance unique, lancement à l’ouverture de session et **8 langues d’interface**.
 
 ---
 
 <div align="center">
-  <sub>Conçu pour macOS 26+ · Façonné avec Swift, SwiftUI et Liquid Glass natif</sub>
+  <sub>Conçu pour macOS 26+ · Façonné avec Swift, SwiftUI et Liquid Glass natif · <a href="https://github.com/xhornleo/Miro/releases/latest">Dernière version</a></sub>
 </div>

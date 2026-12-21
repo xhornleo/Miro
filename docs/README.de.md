@@ -32,12 +32,12 @@ Nativ in Swift und SwiftUI für **macOS 26+** entwickelt, greift Miro Apples **L
 
 ### Schwebendes Multi-Island Liquid Glass
 - **Freistehende Glasarchitektur**: Eine geteilte obere Steuerleiste, eine randlose redaktionelle Hauptkarte und ein schwebendes Aktions-Dock – getrennt durch echte Luftspalten, durch die Hintergrundbild und Dokumente atmen können.
-- **Fließendes Zwei-Zustands-Morphing**: Rufe Miro als schlanke 58-pt-Spotlight-Kapsel für die Schnelleingabe auf; nach dem Absenden entfaltet sie sich nahtlos zu einer vollständigen Übersetzungsfläche mit adaptiver Typografie und Wortart-Chips.
+- **Fließendes Zwei-Zustands-Morphing**: Rufe Miro als schlanke 58-pt-Spotlight-Kapsel für die Schnelleingabe auf; nach dem Absenden entfaltet sie sich nahtlos zu einer vollständigen Übersetzungsfläche mit adaptiver Typografie, anklickbarer **UK / US IPA-Lautschrift** und Wortart-Chips.
 - **Harmonie im Hell- und Dunkelmodus**: Präzise abgestimmte optische Kantenreflexe, Kontrastverhältnisse und Glastransparenz für Hell- und Dunkelmodus – mit den Glas-Stilen **Standard** und **Klar** sowie vier lichtbrechenden Prism-Akzentthemen (`Glacier`, `Aurora`, `Amber` und `Pure`).
 
 ### Elastisches Liquid-Jelly-Aktions-Dock
 - **Drag-to-Bond-Physik**: Drei schwebende Glaskapseln – `Kopieren`, `Quelle | Ziel` und `Vorlesen` – bilden ein elastisches, flüssiges Dock unterhalb deiner Übersetzung.
-- **Mühelose Steuerung beider Sprachen**: Greife die mittlere Sprachkapsel und ziehe sie nach links zum Kopieren oder nach rechts zum Vorlesen der Ausgangs- oder Zielsprache – begleitet von organischer Glasverschmelzung, smaragdgrüner Bestätigung und animierter Klangwellen-Anzeige.
+- **Mühelose Steuerung beider Sprachen**: Hebt automatisch die Fremdsprache anhand deiner Muttersprache hervor; ziehe die mittlere Sprachkapsel nach links zum Kopieren oder nach rechts zum Vorlesen – begleitet von organischer Glasverschmelzung, smaragdgrüner Bestätigung und animierter Klangwellen-Anzeige.
 
 <br />
 
@@ -48,24 +48,24 @@ Nativ in Swift und SwiftUI für **macOS 26+** entwickelt, greift Miro Apples **L
 <br />
 
 ### Hover-to-Translate Linsen-Orb
-- **Erfassung ohne Klick**: Markiere Text in Browsern, PDFs oder Editoren und Miros kompakter Doppellinsen-Orb erscheint neben dem Zeiger – einfach darüberfahren und sofort übersetzen, ganz ohne die Zwischenablage zu verändern.
-- **Durch Bedienungshilfen abgesicherte Präzision**: Intelligente UI-Prüfung erkennt echte Textmarkierungen zuverlässig und ignoriert Finder-Klicks, Tasten, Schieberegler und andere Bedienelemente automatisch.
+- **Erfassung ohne Klick**: Markiere Text in Browsern, PDFs oder Editoren und Miros kompakter Doppellinsen-Orb erscheint rechts oberhalb des Zeigers – einfach darüberfahren und sofort übersetzen, ganz ohne die Zwischenablage zu verändern.
+- **Bedienungshilfen-Präzision & Dreifachklick-Schutz**: Tiefe WebKit/Chromium-Prüfung erkennt echte Textmarkierungen zuverlässig, bewahrt Doppel- und Dreifachklick-Auswahlen und ignoriert Finder-Klicks, Tasten und Schieberegler automatisch.
 
-### Multi-Engine-Matrix
-- **Kostenlose Übersetzung ohne Einrichtung**: Sofort einsatzbereit mit Google als Primärroute und automatischem Fallback, paralleler semantischer Aufteilung langer Texte, einem sofortigen **0-ms-LRU-Übersetzungscache** sowie Wörterbuch-Wortarten bei einzelnen Begriffen.
+### Multi-Engine-Matrix & Offline-Lautschrift
+- **Kostenlose Übersetzung ohne Einrichtung**: Sofort einsatzbereit mit Google als Primärroute und automatischem Fallback, paralleler semantischer Aufteilung langer Texte, sofortigem **0-ms-LRU-Übersetzungscache**, Offline-**UK / US IPA-Lautschrift** mit Klick-Aussprache sowie Wörterbuch-Wortarten.
 - **Eigene KI-Modelle mit Live-Streaming**: Verbinde **DeepSeek**, **OpenRouter**, **Gemini**, **SiliconFlow**, lokales **Ollama** oder jeden OpenAI-kompatiblen Chat-Completions-Endpunkt – inklusive Token-für-Token-Streaming und integriertem Verbindungstest.
 
-### Intelligente Erkennung für 12 Sprachen & Soforttausch
-- **Sicher bei gemischten Texten**: Erkennt und übersetzt automatisch zwischen **12 Sprachen** – Englisch, Chinesisch (vereinfacht), Chinesisch (traditionell), Japanisch, Koreanisch, Französisch, Deutsch, Spanisch, Portugiesisch, Russisch, Italienisch und Arabisch – einschließlich technischer Texte mit gemischten Schriftsystemen.
+### Intelligente Erkennung für 12 Sprachen & Muttersprache
+- **Gemischte Texte & Muttersprache**: Erkennt und übersetzt automatisch zwischen **12 Sprachen** – Englisch, Chinesisch (vereinfacht), Chinesisch (traditionell), Japanisch, Koreanisch, Französisch, Deutsch, Spanisch, Portugiesisch, Russisch, Italienisch und Arabisch – und nutzt deine **Muttersprache** für Routing, fremdsprachige Lautschrift und Standard-Aussprache.
 - **Bidirektionaler Tausch mit einem Klick**: Verhindert Kollisionen gleicher Ausgangs- und Zielsprachen und kehrt die Sprachrichtung augenblicklich um.
 
-### Eigene globale Kurzbefehle & durchdachter Fensterfluss
+### Globale Kurzbefehle, Auto-Updater & durchdachter Fensterfluss
 - **Konfliktprüfung in Echtzeit**: Zeichne eigene globale Kurzbefehle zum Ein- und Ausblenden des automatisch fokussierten Panels (`⌥ Space`) sowie zum Übersetzen markierter Texte (`⌥ D`) auf – sofort wirksam und mit Live-Konflikterkennung.
-- **Smarte Fensterpriorität**: Die Einstellungen bleiben zuverlässig im Vordergrund, wenn sie über dem schwebenden Panel geöffnet werden, und bringen beim Schließen automatisch das Übersetzungspanel zurück.
-- **Stiller Begleiter in der Menüleiste**: Integriert sich dezent mit einem eigenen Retina-Doppellinsen-Symbol in die macOS-Menüleiste – mit Ein-Klick-Pause für den Auswahl-Orb, Einzelinstanz-Schutz, nativem Start bei Anmeldung und **8 lokalisierten Oberflächensprachen**.
+- **Integrierter Auto-Updater**: Prüft GitHub Releases nativ mit **SHA-256-Verifizierung**, ersetzt und startet per Klick atomar neu und gleicht Bedienungshilfen-Rechte nach Updates automatisch ab.
+- **Smarte Fensterpriorität & Menüleiste**: Einstellungen bleiben im Vordergrund und stellen das Panel beim Schließen wieder her; eigenes Retina-Doppellinsen-Symbol, Ein-Klick-Pause für den Orb, Einzelinstanz-Schutz, Start bei Anmeldung und **8 Oberflächensprachen**.
 
 ---
 
 <div align="center">
-  <sub>Entwickelt für macOS 26+ · Gefertigt mit Swift, SwiftUI und nativem Liquid Glass</sub>
+  <sub>Entwickelt für macOS 26+ · Gefertigt mit Swift, SwiftUI und nativem Liquid Glass · <a href="https://github.com/xhornleo/Miro/releases/latest">Neueste Version</a></sub>
 </div>
