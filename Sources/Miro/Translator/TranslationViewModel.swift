@@ -82,6 +82,8 @@ final class TranslationViewModel: ObservableObject {
 
     @Published var sourceText: String = ""
     @Published var translatedText: String = ""
+    @Published var sourcePhonetic: PhoneticInfo? = nil
+    @Published var targetPhonetic: PhoneticInfo? = nil
     @Published var dictionaryEntries: [DictionaryEntry] = []
     @Published var detectedSourceLanguage: String?
     @Published var resolvedTargetLanguage: TargetLanguage
@@ -221,6 +223,8 @@ final class TranslationViewModel: ObservableObject {
 
     private func resetOutputState(clearLatency: Bool = false) {
         translatedText = ""
+        sourcePhonetic = nil
+        targetPhonetic = nil
         dictionaryEntries = []
         detectedSourceLanguage = nil
         errorMessage = nil
@@ -230,6 +234,8 @@ final class TranslationViewModel: ObservableObject {
 
     private func applyResult(_ result: TranslationResult, fallbackDetected: String? = nil, latencyOverride: Int? = nil) {
         translatedText = result.translatedText
+        sourcePhonetic = result.sourcePhonetic ?? LocalPhoneticLookup.lookup(sourceText)
+        targetPhonetic = result.targetPhonetic ?? LocalPhoneticLookup.lookup(result.translatedText)
         dictionaryEntries = result.dictionaryEntries
         detectedSourceLanguage = result.detectedSourceLanguage ?? fallbackDetected
         resolvedTargetLanguage = result.resolvedTargetLanguage
@@ -289,6 +295,8 @@ final class TranslationViewModel: ObservableObject {
         isTranslating = true
         errorMessage = nil
         translatedText = ""
+        sourcePhonetic = LocalPhoneticLookup.lookup(trimmed)
+        targetPhonetic = nil
         dictionaryEntries = []
         latencyMs = nil
         detectedSourceLanguage = pair.source.shortLabel
@@ -410,19 +418,20 @@ final class TranslationViewModel: ObservableObject {
         }
     }
 
-    func speak(side: SpeechSide) {
+    func speak(side: SpeechSide, voiceLanguageOverride: String? = nil) {
         let text = (side == .source ? sourceText : translatedText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
 
         if speechSynthesizer.isSpeaking {
-            let wasSameSide = (speakingSide == side)
+            let wasSameSide = (speakingSide == side && voiceLanguageOverride == nil)
             speechSynthesizer.stopSpeaking(at: .immediate)
             speakingSide = nil
             if wasSameSide { return }
         }
 
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: LanguageDetector.speechVoiceLanguage(for: text))
+        let voiceCode = voiceLanguageOverride ?? LanguageDetector.speechVoiceLanguage(for: text)
+        utterance.voice = AVSpeechSynthesisVoice(language: voiceCode)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         speakingSide = side
         speechSynthesizer.speak(utterance)

@@ -451,17 +451,23 @@ struct TranslatorPopoverView: View {
                 }
             }
         } else {
-            Text(viewModel.sourceText)
-                .font(.system(size: 13.5, weight: .regular))
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    isEditingSource = true
-                    DispatchQueue.main.async { panelState.focusToken += 1 }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(viewModel.sourceText)
+                    .font(.system(size: 13.5, weight: .regular))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        isEditingSource = true
+                        DispatchQueue.main.async { panelState.focusToken += 1 }
+                    }
+                    .help(L10n.t(.tooltipClickEdit))
+
+                if let phonetic = viewModel.sourcePhonetic, !phonetic.isEmpty {
+                    phoneticStrip(phonetic, side: .source)
                 }
-                .help(L10n.t(.tooltipClickEdit))
+            }
         }
     }
 
@@ -481,14 +487,20 @@ struct TranslatorPopoverView: View {
             .padding(.vertical, 14)
         } else {
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(viewModel.translatedText)
-                        .font(heroTranslationFont)
-                        .tracking(isWordHeroMode ? -0.4 : 0)
-                        .lineSpacing(isWordHeroMode ? 2 : (isShortSentenceMode ? 5.5 : 5))
-                        .foregroundStyle(.primary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(viewModel.translatedText)
+                            .font(heroTranslationFont)
+                            .tracking(isWordHeroMode ? -0.4 : 0)
+                            .lineSpacing(isWordHeroMode ? 2 : (isShortSentenceMode ? 5.5 : 5))
+                            .foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if isWordHeroMode, let phonetic = viewModel.targetPhonetic, !phonetic.isEmpty {
+                            phoneticStrip(phonetic, side: .target)
+                        }
+                    }
 
                     if viewModel.isTranslating {
                         HStack(spacing: 6) {
@@ -550,6 +562,57 @@ struct TranslatorPopoverView: View {
 
     private var heroTranslationFont: Font {
         isWordHeroMode ? .system(size: 30, weight: .medium, design: .rounded) : .system(size: isShortSentenceMode ? 19.5 : 15.5)
+    }
+
+    @ViewBuilder
+    private func phoneticStrip(_ phonetic: PhoneticInfo, side: TranslationViewModel.SpeechSide) -> some View {
+        HStack(spacing: 10) {
+            if let uk = phonetic.uk, !uk.isEmpty, let us = phonetic.us, !us.isEmpty, uk == us {
+                phoneticButton(tag: nil, text: "/\(uk)/", side: side, voiceOverride: "en-US")
+            } else {
+                if let uk = phonetic.uk, !uk.isEmpty {
+                    phoneticButton(tag: "UK", text: "/\(uk)/", side: side, voiceOverride: "en-GB")
+                }
+                if let us = phonetic.us, !us.isEmpty {
+                    phoneticButton(tag: "US", text: "/\(us)/", side: side, voiceOverride: "en-US")
+                }
+            }
+            if phonetic.uk == nil && phonetic.us == nil, let general = phonetic.general, !general.isEmpty {
+                let display = (general.contains("ˈ") || general.contains("ˌ") || general.contains("ə") || general.contains("ɪ") || general.contains("æ"))
+                    ? "/\(general)/" : general
+                phoneticButton(tag: nil, text: display, side: side, voiceOverride: nil)
+            }
+        }
+        .padding(.top, 1)
+    }
+
+    private func phoneticButton(
+        tag: String?,
+        text: String,
+        side: TranslationViewModel.SpeechSide,
+        voiceOverride: String?
+    ) -> some View {
+        Button {
+            viewModel.speak(side: side, voiceLanguageOverride: voiceOverride)
+        } label: {
+            HStack(spacing: 4) {
+                if let tag {
+                    Text(tag)
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(theme.primaryColor.opacity(colorScheme == .dark ? 0.92 : 0.85))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(theme.primaryColor.opacity(colorScheme == .dark ? 0.20 : 0.11)))
+                }
+                Text(text)
+                    .font(.system(size: 11.5, weight: .regular))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(side == .source ? L10n.t(.tooltipSpeakSource) : L10n.t(.tooltipSpeakTarget))
     }
 
     // MARK: - 权限轻提示微胶囊

@@ -1,5 +1,106 @@
+import CoreServices
 import Foundation
 import NaturalLanguage
+
+struct PhoneticInfo: Equatable, Sendable {
+    var uk: String?
+    var us: String?
+    var general: String?
+
+    var isEmpty: Bool {
+        (uk?.isEmpty ?? true) && (us?.isEmpty ?? true) && (general?.isEmpty ?? true)
+    }
+}
+
+/// 零延迟本地词典音标查询（基于 macOS 内置 Oxford / Apple 词典，离线 <1ms，兼容免费与所有第三方 AI 引擎）
+enum LocalPhoneticLookup {
+    private static let trimPunctuation = CharacterSet(charactersIn: " \t\n\r\"'“”‘’.,!?;:()[]{}<>《》【】")
+
+    static func lookup(_ rawText: String) -> PhoneticInfo? {
+        let cleaned = rawText.trimmingCharacters(in: trimPunctuation)
+        guard isEligibleEnglishWord(cleaned) else { return nil }
+
+        if let info = querySystemDictionary(cleaned) {
+            return info
+        }
+        let lowered = cleaned.lowercased()
+        if lowered != cleaned, let info = querySystemDictionary(lowered) {
+            return info
+        }
+        return nil
+    }
+
+    static func isEligibleEnglishWord(_ text: String) -> Bool {
+        guard text.count >= 2, text.count <= 36 else { return false }
+        var hasLetter = false
+        for scalar in text.unicodeScalars {
+            if CharacterSet.letters.contains(scalar), scalar.isASCII {
+                hasLetter = true
+            } else if scalar == "-" || scalar == "'" || scalar == "’" {
+                continue
+            } else {
+                return false
+            }
+        }
+        return hasLetter
+    }
+
+    private static func querySystemDictionary(_ word: String) -> PhoneticInfo? {
+        let cfWord = word as CFString
+        let range = CFRangeMake(0, CFStringGetLength(cfWord))
+        guard let definition = DCSCopyTextDefinition(nil, cfWord, range)?.takeRetainedValue() as String? else {
+            return nil
+        }
+        return parseAppleDictionaryPhonetic(from: definition)
+    }
+
+    /// 解析 macOS 词典返回的头行音标区间：
+    /// 1) 双语牛津格式：`serendipity | BrE ˌsɛr(ə)nˈdɪpɪti, AmE ˌsɛrənˈdɪpədi | ...`
+    /// 2) 单语牛津美式格式：`hello | həˈloʊ | ...`
+    static func parseAppleDictionaryPhonetic(from definition: String) -> PhoneticInfo? {
+        let headerWindow = String(definition.prefix(160))
+        guard let firstPipe = headerWindow.firstIndex(of: "|") else { return nil }
+        let afterFirst = headerWindow.index(after: firstPipe)
+        guard let secondPipe = headerWindow[afterFirst...].firstIndex(of: "|") else { return nil }
+
+        let rawBlock = String(headerWindow[afterFirst..<secondPipe])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawBlock.isEmpty, rawBlock.count <= 100 else { return nil }
+
+        // 格式 1：同时包含 BrE / AmE 标记
+        if rawBlock.contains("BrE") || rawBlock.contains("AmE") {
+            let uk = extractTaggedVariant(prefix: "BrE", nextMarkers: ["AmE", "US"], in: rawBlock)
+            let us = extractTaggedVariant(prefix: "AmE", nextMarkers: ["BrE", "UK"], in: rawBlock)
+            let info = PhoneticInfo(uk: uk, us: us, general: nil)
+            return info.isEmpty ? nil : info
+        }
+
+        // 格式 2：单音标块（取第一个标准读音）
+        guard let single = sanitizeSinglePhonetic(rawBlock) else { return nil }
+        return PhoneticInfo(uk: nil, us: nil, general: single)
+    }
+
+    private static func extractTaggedVariant(prefix: String, nextMarkers: [String], in block: String) -> String? {
+        guard let startRange = block.range(of: prefix) else { return nil }
+        var tail = block[startRange.upperBound...]
+        for marker in nextMarkers {
+            if let endRange = tail.range(of: marker) {
+                tail = tail[..<endRange.lowerBound]
+            }
+        }
+        return sanitizeSinglePhonetic(String(tail))
+    }
+
+    private static func sanitizeSinglePhonetic(_ raw: String) -> String? {
+        // 多个变体以逗号或分号分隔，只取首个主流读音保持卡片清爽
+        let firstPart = raw
+            .components(separatedBy: CharacterSet(charactersIn: ",;"))
+            .first?
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n\r/[]")) ?? ""
+        guard !firstPart.isEmpty, firstPart.count <= 40 else { return nil }
+        return firstPart
+    }
+}
 
 struct DictionaryEntry: Identifiable, Equatable, Sendable {
     let id = UUID()
@@ -11,6 +112,8 @@ struct TranslationResult: Equatable, Sendable {
     var translatedText: String
     var detectedSourceLanguage: String?
     var resolvedTargetLanguage: TargetLanguage
+    var sourcePhonetic: PhoneticInfo? = nil
+    var targetPhonetic: PhoneticInfo? = nil
     var dictionaryEntries: [DictionaryEntry] = []
     var engineLabel: String
     var latencyMs: Int?

@@ -831,4 +831,35 @@ final class MiroCoreTests: XCTestCase {
         XCTAssertEqual(SelectionGestureEvaluator.verificationDelayMilliseconds(for: .multiClick, clickCount: 2, doubleClickInterval: 1.0), 380)
         XCTAssertEqual(SelectionGestureEvaluator.verificationDelayMilliseconds(for: .multiClick, clickCount: 3, doubleClickInterval: 0.5), 35)
     }
+
+    // MARK: - 本地词典音标解析与单词过滤测试
+
+    func testLocalPhoneticLookupParsesBilingualAndSingleIPADefinitions() {
+        let bilingual = "serendipity | BrE ˌsɛr(ə)nˈdɪpɪti, AmE ˌsɛrənˈdɪpədi | noun formal 机缘凑巧"
+        XCTAssertEqual(
+            LocalPhoneticLookup.parseAppleDictionaryPhonetic(from: bilingual),
+            PhoneticInfo(uk: "ˌsɛr(ə)nˈdɪpɪti", us: "ˌsɛrənˈdɪpədi", general: nil)
+        )
+
+        let multiVariant = "schedule | BrE ˈʃɛdjuːl, ˈskɛdjuːl, AmE ˈskɛˌdʒul, ˈskɛdʒəl | A. noun"
+        XCTAssertEqual(
+            LocalPhoneticLookup.parseAppleDictionaryPhonetic(from: multiVariant),
+            PhoneticInfo(uk: "ˈʃɛdjuːl", us: "ˈskɛˌdʒul", general: nil)
+        )
+
+        let singleIPA = "hello | həˈloʊ | exclamation used as a greeting"
+        XCTAssertEqual(
+            LocalPhoneticLookup.parseAppleDictionaryPhonetic(from: singleIPA),
+            PhoneticInfo(uk: nil, us: nil, general: "həˈloʊ")
+        )
+
+        XCTAssertNil(LocalPhoneticLookup.parseAppleDictionaryPhonetic(from: "Bonjour An Apple technology without pipes"))
+
+        // 合法英语单词 / 连字符复合词放行，句子与数字拦截
+        XCTAssertTrue(LocalPhoneticLookup.isEligibleEnglishWord("Serendipity"))
+        XCTAssertTrue(LocalPhoneticLookup.isEligibleEnglishWord("well-known"))
+        XCTAssertFalse(LocalPhoneticLookup.isEligibleEnglishWord("hello world"))
+        XCTAssertFalse(LocalPhoneticLookup.isEligibleEnglishWord("12345"))
+        XCTAssertFalse(LocalPhoneticLookup.isEligibleEnglishWord("你好"))
+    }
 }

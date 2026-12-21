@@ -127,10 +127,14 @@ actor FreeTranslateService {
 
         let detectedLabel = pieces.compactMap(\.detectedSourceLanguage).first
         let dictEntries = pieces.first(where: { !$0.dictionaryEntries.isEmpty })?.dictionaryEntries ?? []
+        let sourcePhonetic = pieces.compactMap(\.sourcePhonetic).first
+        let targetPhonetic = pieces.compactMap(\.targetPhonetic).first
         return TranslationResult(
             translatedText: pieces.map(\.translatedText).joined(separator: "\n"),
             detectedSourceLanguage: source == .auto ? (detectedLabel ?? LanguageDetector.detectLanguageLabel(for: text)) : source.shortLabel,
             resolvedTargetLanguage: resolvedTarget,
+            sourcePhonetic: sourcePhonetic,
+            targetPhonetic: targetPhonetic,
             dictionaryEntries: dictEntries,
             engineLabel: "免费翻译 · Google",
             latencyMs: Int(Date().timeIntervalSince(startedAt) * 1000)
@@ -151,7 +155,10 @@ actor FreeTranslateService {
             URLQueryItem(name: "tl", value: resolvedTarget.googleCode),
             URLQueryItem(name: "dt", value: "t")
         ]
-        if includeDictionary { items.append(URLQueryItem(name: "dt", value: "bd")) }
+        if includeDictionary {
+            items.append(URLQueryItem(name: "dt", value: "bd"))
+            items.append(URLQueryItem(name: "dt", value: "rm"))
+        }
         items.append(URLQueryItem(name: "q", value: chunk))
         components.queryItems = items
 
@@ -163,8 +170,20 @@ actor FreeTranslateService {
         )
         guard let root = rawJSON as? [Any] else { throw TranslationError.parseError("Google 返回格式异常") }
 
-        let translated = (root.first as? [Any])?.compactMap { ($0 as? [Any])?.first as? String }.joined() ?? ""
+        let translationRows = (root.first as? [Any]) ?? []
+        let translated = translationRows.compactMap { ($0 as? [Any])?.first as? String }.joined()
         guard !translated.isEmpty else { throw TranslationError.parseError("Google 译文为空") }
+
+        var sourcePhonetic: PhoneticInfo?
+        var targetPhonetic: PhoneticInfo?
+        if includeDictionary {
+            if let local = LocalPhoneticLookup.lookup(chunk) {
+                sourcePhonetic = local
+            } else if let translit = Self.extractGoogleSourceTransliteration(from: translationRows, original: chunk) {
+                sourcePhonetic = PhoneticInfo(general: translit)
+            }
+            targetPhonetic = LocalPhoneticLookup.lookup(translated)
+        }
 
         var dictEntries: [DictionaryEntry] = []
         if includeDictionary, root.count > 1, let dictBlocks = root[1] as? [Any] {
@@ -182,10 +201,23 @@ actor FreeTranslateService {
             translatedText: translated,
             detectedSourceLanguage: formatLangCode(root.count > 2 ? (root[2] as? String) : nil),
             resolvedTargetLanguage: resolvedTarget,
+            sourcePhonetic: sourcePhonetic,
+            targetPhonetic: targetPhonetic,
             dictionaryEntries: dictEntries,
             engineLabel: "免费翻译 · Google",
             latencyMs: nil
         )
+    }
+
+    private static func extractGoogleSourceTransliteration(from rows: [Any], original: String) -> String? {
+        for case let row as [Any] in rows {
+            guard row.count >= 4, row[0] is NSNull, let raw = row[3] as? String else { continue }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, trimmed.count <= 48, trimmed.lowercased() != original.lowercased() {
+                return trimmed
+            }
+        }
+        return nil
     }
 
     // MARK: - MyMemory Free Translate
