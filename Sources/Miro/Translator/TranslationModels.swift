@@ -355,6 +355,10 @@ enum LanguageDetector {
     static func detectLanguageLabel(for text: String) -> String { detectLanguage(for: text).shortLabel }
 
     static func speechVoiceLanguage(for text: String) -> String {
-        voiceLanguageMap[detectLanguage(for: text)] ?? "en-US"
+        voiceLanguage(for: detectLanguage(for: text))
+    }
+
+    static func voiceLanguage(for language: TargetLanguage) -> String {
+        voiceLanguageMap[language] ?? "en-US"
     }
 }

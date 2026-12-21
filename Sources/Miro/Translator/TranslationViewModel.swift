@@ -443,8 +443,19 @@ final class TranslationViewModel: ObservableObject {
         }
 
         let utterance = AVSpeechUtterance(string: text)
-        let voiceCode = voiceLanguageOverride ?? LanguageDetector.speechVoiceLanguage(for: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: voiceCode)
+        let resolvedVoice: String
+        if let voiceLanguageOverride {
+            resolvedVoice = voiceLanguageOverride
+        } else if side == .source {
+            let srcLang = settings.sourceLanguage != .auto
+                ? settings.sourceLanguage
+                : LanguageDetector.inferTargetLanguageEnum(from: detectedSourceLanguage, fallbackText: text)
+            resolvedVoice = LanguageDetector.voiceLanguage(for: srcLang)
+        } else {
+            let dstLang = resolvedTargetLanguage != .auto ? resolvedTargetLanguage : LanguageDetector.detectLanguage(for: text)
+            resolvedVoice = LanguageDetector.voiceLanguage(for: dstLang)
+        }
+        utterance.voice = AVSpeechSynthesisVoice(language: resolvedVoice)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         speakingSide = side
         speechSynthesizer.speak(utterance)

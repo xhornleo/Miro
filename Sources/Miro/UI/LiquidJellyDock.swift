@@ -173,12 +173,16 @@ struct LiquidJellyActionDock: View {
         .animation(.spring(response: 0.26, dampingFraction: 0.76), value: isDragging)
         .onAppear {
             lastCompletedTranslation = viewModel.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
+            selectedLangSide = viewModel.primarySpeechSide
         }
         .onChange(of: viewModel.isTranslating) { _, _ in
             resetSelectionIfNewTranslationCompleted()
         }
         .onChange(of: viewModel.translatedText) { _, _ in
             resetSelectionIfNewTranslationCompleted()
+        }
+        .onChange(of: viewModel.settings.nativeLanguage) { _, _ in
+            selectedLangSide = viewModel.primarySpeechSide
         }
         .onDisappear {
             // @GestureState automatically cancels & resets on view teardown; also clear stale translation key
@@ -191,7 +195,7 @@ struct LiquidJellyActionDock: View {
         let completed = viewModel.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !completed.isEmpty, completed != lastCompletedTranslation else { return }
         lastCompletedTranslation = completed
-        selectedLangSide = .source
+        selectedLangSide = viewModel.primarySpeechSide
         bondedSide = .speak
     }
 
