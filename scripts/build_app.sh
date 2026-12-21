@@ -10,8 +10,8 @@ cd "$ROOT_DIR"
 
 CONFIG="${1:-release}"
 APP_NAME="Miro"
-APP_VERSION="${MIRO_VERSION:-1.0.2}"
-APP_BUILD="${MIRO_BUILD:-3}"
+APP_VERSION="${MIRO_VERSION:-1.0.3}"
+APP_BUILD="${MIRO_BUILD:-4}"
 APP_BUNDLE="$ROOT_DIR/build/${APP_NAME}.app"
 
 if [[ ! -f "$ROOT_DIR/assets/AppIcon.icns" ]]; then
@@ -87,13 +87,17 @@ EOF
 plutil -lint "$APP_BUNDLE/Contents/Info.plist"
 
 echo "==> Signing ${APP_BUNDLE}..."
-SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development:/ {print $2; exit}')"
+SIGN_MODE="${MIRO_SIGN_MODE:-auto}"
+SIGN_IDENTITY=""
+if [[ "$SIGN_MODE" != "adhoc" ]]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development:/ {print $2; exit}')"
+fi
 if [[ -n "$SIGN_IDENTITY" ]]; then
     echo "    Using developer identity: $SIGN_IDENTITY"
     codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP_BUNDLE/Contents/Resources/${APP_NAME}_${APP_NAME}.bundle"
     codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP_BUNDLE"
 else
-    echo "    Fallback to ad-hoc signing"
+    echo "    Using ad-hoc signing"
     codesign --force --sign - "$APP_BUNDLE/Contents/Resources/${APP_NAME}_${APP_NAME}.bundle"
     codesign --force --sign - "$APP_BUNDLE"
 fi
