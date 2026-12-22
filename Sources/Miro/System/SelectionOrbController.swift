@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import Combine
 import SwiftUI
 
 /// 原生 activeAlways 追踪视图：即使 App 处于非激活状态，鼠标滑入光珠也能实时收到 mouseEntered/mouseExited 与单击
@@ -120,6 +121,32 @@ enum SelectionGestureEvaluator {
         }
         return magnitude >= 4
     }
+
+    /// 校验经过双击防抖/选区验真后是否仍应弹出光珠：
+    /// 兼容“从 Miro 或其他非激活窗口直接双击目标窗口（点击瞬时前台进程尚未切完）”的合法场景，同时拦截中途切走或切回 Miro/Finder
+    static func shouldProceedAfterVerificationWait(
+        isMiroActive: Bool,
+        ownPID: pid_t,
+        clickedWindowPID: pid_t?,
+        initialFrontPID: pid_t?,
+        currentFrontPID: pid_t?,
+        currentFrontBundleID: String?,
+        ignoredBundleIDs: Set<String>
+    ) -> Bool {
+        guard !isMiroActive, let currentFrontPID, currentFrontPID != ownPID else {
+            return false
+        }
+        if let currentFrontBundleID, ignoredBundleIDs.contains(currentFrontBundleID) {
+            return false
+        }
+        if let clickedWindowPID, clickedWindowPID != ownPID {
+            return currentFrontPID == clickedWindowPID
+        }
+        if let initialFrontPID, initialFrontPID != ownPID {
+            return currentFrontPID == initialFrontPID
+        }
+        return true
+    }
 }
 
 /// 划词后在鼠标旁浮现的微型液态棱镜触发光珠：严格校验确实存在选中文本后才出现，杜绝滑条、滚动条、目录、按钮等误触
@@ -139,6 +166,7 @@ final class SelectionOrbController {
     private var mouseMoveMonitor: Any?
     private var dismissEventMonitor: Any?
     private var appActivateObserver: NSObjectProtocol?
+    private var settingsCancellable: AnyCancellable?
 
     private var mouseDownLocation: NSPoint?
     private var mouseDownTime: Date = .distantPast
@@ -188,6 +216,7 @@ final class SelectionOrbController {
         self.onTriggerWithText = onTriggerWithText
         installMonitors()
         installAppActivationWarmer()
+        observeSelectionOrbSetting()
     }
 
     deinit {
@@ -269,12 +298,11 @@ final class SelectionOrbController {
         }
     }
 
-    /// 切换到浏览器/Electron 应用时主动预热 AX 无障碍树，避免首次划词时 AX 尚未就绪
+    /// 启动时及切换应用时主动预热浏览器/Electron 应用的 AX 无障碍树，避免首次双击或划词时 AX 尚未就绪
     private func installAppActivationWarmer() {
         if settings.selectionOrbEnabled,
-           SelectionCaptureManager.hasAccessibilityPermission(prompt: false),
-           let front = NSWorkspace.shared.frontmostApplication {
-            AXHelper.ensureEnhancedAccessibility(for: front)
+           SelectionCaptureManager.hasAccessibilityPermission(prompt: false) {
+            AXHelper.warmRunningEnhancedApps()
         }
 
         appActivateObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -289,8 +317,31 @@ final class SelectionOrbController {
                 guard let self,
                       self.settings.selectionOrbEnabled,
                       SelectionCaptureManager.hasAccessibilityPermission(prompt: false) else { return }
-                AXHelper.ensureEnhancedAccessibility(for: app)
+                _ = AXHelper.ensureEnhancedAccessibility(for: app)
             }
+        }
+    }
+
+    private func observeSelectionOrbSetting() {
+        settingsCancellable = settings.$selectionOrbEnabled
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] enabled in
+                guard let self else { return }
+                if enabled {
+                    if SelectionCaptureManager.hasAccessibilityPermission(prompt: false) {
+                        AXHelper.warmRunningEnhancedApps()
+                    }
+                } else {
+                    self.hide()
+                }
+            }
+    }
+
+    private func isPointInsideOwnVisibleWindow(_ cocoaPoint: NSPoint) -> Bool {
+        NSApp.windows.contains { window in
+            window.isVisible && window !== orbPanel && window.frame.contains(cocoaPoint)
         }
     }
 
@@ -315,12 +366,9 @@ final class SelectionOrbController {
         let downLoc = mouseDownLocation
         mouseDownLocation = nil
 
-        guard settings.selectionOrbEnabled, !NSApp.isActive else { return }
-
-        let frontApp = NSWorkspace.shared.frontmostApplication
-        let frontBundle = frontApp?.bundleIdentifier ?? ""
-        let expectedFrontPID = frontApp?.processIdentifier
-        guard !Self.ignoredBundleIDs.contains(frontBundle) else { return }
+        // 注意：全局监听器只收到投递给其他应用的点击；这里不能在 mouseUp 瞬间用 !NSApp.isActive 直接丢弃，
+        // 否则从 Miro 切回外部窗口的首次双击常因 AppKit 尚未完成失活切换而被误杀
+        guard settings.selectionOrbEnabled, !isPointInsideOwnVisibleWindow(upLoc) else { return }
 
         let dragDistance = downLoc.map { hypot(upLoc.x - $0.x, upLoc.y - $0.y) }
         let duration = Date().timeIntervalSince(mouseDownTime)
@@ -335,6 +383,21 @@ final class SelectionOrbController {
             return
         }
         guard SelectionCaptureManager.hasAccessibilityPermission(prompt: false) else { return }
+
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let rawHitPID = AXHelper.pidAtPosition(upLoc) ?? downLoc.flatMap(AXHelper.pidAtPosition)
+        if rawHitPID == ownPID { return }
+
+        let hitRunningApp = rawHitPID.flatMap { NSRunningApplication(processIdentifier: $0) }
+        // 若命中点属于 XPC/Helper 子进程（非 .regular 应用），不拿子进程 PID 去和 frontmostApplication 硬比对
+        let clickedWindowPID: pid_t? = (hitRunningApp?.activationPolicy == .regular) ? rawHitPID : nil
+
+        let initialFrontApp = NSWorkspace.shared.frontmostApplication
+        let initialFrontPID = initialFrontApp?.processIdentifier
+        let clickedApp = (hitRunningApp?.activationPolicy == .regular) ? hitRunningApp : nil
+        let targetBundle = clickedApp?.bundleIdentifier ?? initialFrontApp?.bundleIdentifier ?? ""
+        let didNewlyWarmAX = clickedApp.map { AXHelper.ensureEnhancedAccessibility(for: $0) } ?? false
+        guard !Self.ignoredBundleIDs.contains(targetBundle) else { return }
 
         if let screen = NSScreen.screens.first(where: { NSMouseInRect(upLoc, $0.frame, false) }),
            upLoc.y > screen.visibleFrame.maxY - 8 {
@@ -354,10 +417,6 @@ final class SelectionOrbController {
             }
         }
 
-        let allowSilentCopy = !Self.noSilentCopyBundleKeywords.contains {
-            frontBundle.localizedCaseInsensitiveContains($0)
-        }
-
         let verifyDelayMs = SelectionGestureEvaluator.verificationDelayMilliseconds(
             for: gesture,
             clickCount: event.clickCount,
@@ -370,8 +429,20 @@ final class SelectionOrbController {
         verifyTask = Task { @MainActor [weak self] in
             guard let self else { return }
             try? await Task.sleep(for: .milliseconds(verifyDelayMs))
-            guard !Task.isCancelled, !NSApp.isActive,
-                  NSWorkspace.shared.frontmostApplication?.processIdentifier == expectedFrontPID else { return }
+            guard !Task.isCancelled else { return }
+
+            let frontNow = NSWorkspace.shared.frontmostApplication
+            guard SelectionGestureEvaluator.shouldProceedAfterVerificationWait(
+                isMiroActive: NSApp.isActive,
+                ownPID: ownPID,
+                clickedWindowPID: clickedWindowPID,
+                initialFrontPID: initialFrontPID,
+                currentFrontPID: frontNow?.processIdentifier,
+                currentFrontBundleID: frontNow?.bundleIdentifier,
+                ignoredBundleIDs: Self.ignoredBundleIDs
+            ) else {
+                return
+            }
 
             // 若双击等待三击期间光标已大幅移走，说明用户已放弃该词，避免在远处闪现幽灵浮标
             if gesture == .multiClick && clickCount == 2 {
@@ -381,16 +452,33 @@ final class SelectionOrbController {
                 }
             }
 
+            let activeBundle = frontNow?.bundleIdentifier ?? targetBundle
+            let allowSilentCopy = !Self.noSilentCopyBundleKeywords.contains {
+                activeBundle.localizedCaseInsensitiveContains($0)
+            }
+
             guard let verifiedText = await self.selectionManager.verifyRealSelectedText(
                 at: upLoc,
                 fallbackPoint: downLoc,
-                allowSilentCopyProbe: allowSilentCopy
+                allowSilentCopyProbe: allowSilentCopy,
+                axNewlyWarmed: didNewlyWarmAX
             ), !verifiedText.isEmpty else {
                 return
             }
 
-            guard !Task.isCancelled, !NSApp.isActive,
-                  NSWorkspace.shared.frontmostApplication?.processIdentifier == expectedFrontPID else { return }
+            let frontAfterVerify = NSWorkspace.shared.frontmostApplication
+            guard !Task.isCancelled,
+                  SelectionGestureEvaluator.shouldProceedAfterVerificationWait(
+                      isMiroActive: NSApp.isActive,
+                      ownPID: ownPID,
+                      clickedWindowPID: clickedWindowPID,
+                      initialFrontPID: initialFrontPID,
+                      currentFrontPID: frontAfterVerify?.processIdentifier,
+                      currentFrontBundleID: frontAfterVerify?.bundleIdentifier,
+                      ignoredBundleIDs: Self.ignoredBundleIDs
+                  ) else {
+                return
+            }
             let currentMouse = NSEvent.mouseLocation
             // 若验真期间用户已将光标大幅移走（>220pt），不再在远处闪现浮标
             guard hypot(currentMouse.x - upLoc.x, currentMouse.y - upLoc.y) <= 220 else { return }

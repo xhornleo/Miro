@@ -19,7 +19,7 @@ final class SelectionCaptureManager {
 
     /// 写入合成 CGEvent 的 eventSourceUserData 魔数（ASCII "MIRO"），用于精确区分自身发出的 Cmd+C 与用户真实按键
     static let syntheticCopyEventTag: Int64 = 0x4D49_524F
-    private static let maxSnapshotPasteboardBytes = 8 * 1024 * 1024
+    private static let maxSnapshotPasteboardBytes = 24 * 1024 * 1024
 
     private(set) var isSendingSyntheticCopy = false
 
@@ -63,17 +63,24 @@ final class SelectionCaptureManager {
     func verifyRealSelectedText(
         at cocoaPoint: NSPoint,
         fallbackPoint: NSPoint? = nil,
-        allowSilentCopyProbe: Bool
+        allowSilentCopyProbe: Bool,
+        axNewlyWarmed: Bool = false
     ) async -> String? {
         guard Self.hasAccessibilityPermission(prompt: false) else { return nil }
+
+        let newlyWarmedNow = NSWorkspace.shared.frontmostApplication.map {
+            AXHelper.ensureEnhancedAccessibility(for: $0)
+        } ?? false
+        let didNewlyWarmAX = axNewlyWarmed || newlyWarmedNow
 
         // 1. 优先尝试零侵入 Accessibility API（原生应用、Safari、已预热无障碍树的 Chrome/Electron）
         if let axText = readSelectedTextViaAccessibility(at: cocoaPoint, fallbackPoint: fallbackPoint), !axText.isEmpty {
             return axText.count <= Self.maxOrbSelectionLength ? axText : nil
         }
 
-        // 浏览器或网页浮层刚在 mouseUp 触发 DOM 选区提交时，稍等 45ms 再读一次 AX，大幅降低回退模拟复制的概率
-        try? await Task.sleep(for: .milliseconds(45))
+        // 首次开启 Chromium/Electron 增强无障碍树时多等一会儿（120ms），常规网页浮层提交等待 45ms
+        let retryDelayMs = didNewlyWarmAX ? 120 : 45
+        try? await Task.sleep(for: .milliseconds(retryDelayMs))
         guard !Task.isCancelled else { return nil }
         if let axText = readSelectedTextViaAccessibility(at: cocoaPoint, fallbackPoint: fallbackPoint), !axText.isEmpty {
             return axText.count <= Self.maxOrbSelectionLength ? axText : nil
@@ -89,26 +96,26 @@ final class SelectionCaptureManager {
     func readSelectedTextViaAccessibility(at cocoaPoint: NSPoint?, fallbackPoint: NSPoint? = nil) -> String? {
         let frontApp = NSWorkspace.shared.frontmostApplication
         if let frontApp {
-            AXHelper.ensureEnhancedAccessibility(for: frontApp)
+            _ = AXHelper.ensureEnhancedAccessibility(for: frontApp)
         }
 
-        // 路径 A：检查系统或前台应用当前焦点元素及其父链（深度 12 以穿透网页深层 DOM 到 AXWebArea）
+        // 路径 A：检查系统或前台应用当前焦点元素及其父链（深度 28 以穿透 React/Electron/VS Code 深层 DOM 到 AXWebArea）
         if let focused = AXHelper.focusedElement(for: frontApp),
-           let text = AXHelper.extractSelectedTextWalkingUp(from: focused, maxDepth: 12) {
+           let text = AXHelper.extractSelectedTextWalkingUp(from: focused, maxDepth: 28) {
             return text
         }
 
-        // 路径 B：检查鼠标释放点正下方的元素及其父链
+        // 路径 B：检查鼠标释放点正下方的元素及其父链（关键：聊天气泡等只读区域焦点常留在输入框，必须靠命中点穿透到对应 AXWebArea）
         if let cocoaPoint,
            let hit = AXHelper.elementAtPosition(cocoaPoint),
-           let text = AXHelper.extractSelectedTextWalkingUp(from: hit, maxDepth: 12) {
+           let text = AXHelper.extractSelectedTextWalkingUp(from: hit, maxDepth: 28) {
             return text
         }
 
         // 路径 C：若释放点滑出文本末尾或落到网页自带浮层上，回退检查划词起点元素
         if let fallbackPoint,
            let startHit = AXHelper.elementAtPosition(fallbackPoint),
-           let text = AXHelper.extractSelectedTextWalkingUp(from: startHit, maxDepth: 12) {
+           let text = AXHelper.extractSelectedTextWalkingUp(from: startHit, maxDepth: 28) {
             return text
         }
 
@@ -157,7 +164,7 @@ final class SelectionCaptureManager {
         }
 
         var captured: String?
-        for _ in 0..<15 {
+        for _ in 0..<18 {
             try? await Task.sleep(for: .milliseconds(16))
             if pb.changeCount != beforeCount {
                 captured = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -920,4 +920,87 @@ final class MiroCoreTests: XCTestCase {
         vm.resolvedTargetLanguage = .zhCN
         XCTAssertEqual(vm.primarySpeechSide, .target)
     }
+
+    func testEnhancedAccessibilityDetectionCoversAntigravityAndArbitraryElectronOrCEFApps() {
+        XCTAssertTrue(AXHelper.isLikelyChromiumOrElectronBundle(bundleID: "com.google.antigravity"))
+        XCTAssertTrue(AXHelper.isLikelyChromiumOrElectronBundle(bundleID: "com.google.Chrome"))
+        XCTAssertFalse(AXHelper.isLikelyChromiumOrElectronBundle(bundleID: "com.apple.Safari"))
+        XCTAssertTrue(AXHelper.isLikelyChromiumOrElectronBundle(
+            bundleID: "com.acme.custom-desktop-app",
+            frameworkNames: ["Electron Framework.framework", "Mantle.framework"]
+        ))
+        XCTAssertTrue(AXHelper.isLikelyChromiumOrElectronBundle(
+            bundleID: "com.acme.cef-reader",
+            frameworkNames: ["Chromium Embedded Framework.framework"]
+        ))
+        XCTAssertTrue(AXHelper.isLikelyChromiumOrElectronBundle(
+            bundleID: "com.acme.webview-app",
+            frameworkNames: ["Acme Helper (Renderer).app"]
+        ))
+        XCTAssertFalse(AXHelper.isLikelyChromiumOrElectronBundle(
+            bundleID: "com.apple.Notes",
+            frameworkNames: ["AppKit.framework"]
+        ))
+        XCTAssertFalse(AXHelper.isLikelyChromiumOrElectronBundle(bundleID: "com.apple.finder"))
+    }
+
+    func testSelectionVerificationWaitAllowsInactiveWindowActivationAndRejectsMidWaitAppSwitch() {
+        let ignored: Set<String> = ["com.apple.finder"]
+        let ownPID: pid_t = 100
+        let agyPID: pid_t = 200
+        let safariPID: pid_t = 300
+
+        // 从 Miro 或其他非激活窗口直接双击 Antigravity：点击瞬时前台仍是 Miro，等待后已切到 AGY -> 放行
+        XCTAssertTrue(SelectionGestureEvaluator.shouldProceedAfterVerificationWait(
+            isMiroActive: false,
+            ownPID: ownPID,
+            clickedWindowPID: agyPID,
+            initialFrontPID: ownPID,
+            currentFrontPID: agyPID,
+            currentFrontBundleID: "com.google.antigravity",
+            ignoredBundleIDs: ignored
+        ))
+
+        // 从 Safari 直接双击非激活的 Antigravity 窗口：clickedWindowPID == agyPID，等待后前台为 AGY -> 放行
+        XCTAssertTrue(SelectionGestureEvaluator.shouldProceedAfterVerificationWait(
+            isMiroActive: false,
+            ownPID: ownPID,
+            clickedWindowPID: agyPID,
+            initialFrontPID: safariPID,
+            currentFrontPID: agyPID,
+            currentFrontBundleID: "com.google.antigravity",
+            ignoredBundleIDs: ignored
+        ))
+
+        // 双击 Antigravity 后在防抖等待期内切到了 Safari -> 取消
+        XCTAssertFalse(SelectionGestureEvaluator.shouldProceedAfterVerificationWait(
+            isMiroActive: false,
+            ownPID: ownPID,
+            clickedWindowPID: agyPID,
+            initialFrontPID: agyPID,
+            currentFrontPID: safariPID,
+            currentFrontBundleID: "com.apple.Safari",
+            ignoredBundleIDs: ignored
+        ))
+
+        // 等待期内 Miro 自己变活跃或切到了 Finder -> 取消
+        XCTAssertFalse(SelectionGestureEvaluator.shouldProceedAfterVerificationWait(
+            isMiroActive: true,
+            ownPID: ownPID,
+            clickedWindowPID: agyPID,
+            initialFrontPID: agyPID,
+            currentFrontPID: agyPID,
+            currentFrontBundleID: "com.google.antigravity",
+            ignoredBundleIDs: ignored
+        ))
+        XCTAssertFalse(SelectionGestureEvaluator.shouldProceedAfterVerificationWait(
+            isMiroActive: false,
+            ownPID: ownPID,
+            clickedWindowPID: 400,
+            initialFrontPID: 400,
+            currentFrontPID: 400,
+            currentFrontBundleID: "com.apple.finder",
+            ignoredBundleIDs: ignored
+        ))
+    }
 }

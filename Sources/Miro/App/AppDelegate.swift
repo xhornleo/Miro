@@ -356,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func closeActiveWindow() {
         if let keyWindow = NSApp.keyWindow {
             if keyWindow is LiquidGlassPanel {
-                panelController.hide()
+                panelController.hide(restorePreviousApp: true)
             } else {
                 keyWindow.performClose(nil)
             }

@@ -35,6 +35,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     nonisolated(unsafe) private var globalClickMonitor: Any?
     private var visibilityGeneration: UInt64 = 0
     private var isHiding: Bool = false
+    private var previouslyActiveAppPID: pid_t?
 
     private let panelWidth: CGFloat = 532
     private let horizontalShadowInset: CGFloat = 42
@@ -84,7 +85,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     /// 快捷键唤出或隐藏面板；唤出时始终自动聚焦到输入框（方便直接盲打）
     func toggleQuickLookup() {
         if let panel, panel.isVisible && !isHiding {
-            hide()
+            hide(restorePreviousApp: true)
             return
         }
         ensurePanel()
@@ -113,7 +114,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         presentPanel(focusInput: !hasExpandedStageContent, expandSourceForEditing: false)
     }
 
-    func hide() {
+    func hide(restorePreviousApp: Bool = false) {
         removeOutsideClickMonitor()
         guard let panel, panel.isVisible, !isHiding else { return }
         isHiding = true
@@ -130,7 +131,36 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
                 self.isHiding = false
                 panel?.orderOut(nil)
                 panel?.alphaValue = 1
+                if restorePreviousApp {
+                    self.restorePreviousAppFocusIfNeeded()
+                }
             }
+        }
+    }
+
+    /// 通过 Esc / 关闭按钮 / 快捷键收起浮窗后，主动把系统焦点归还给先前活跃应用，
+    /// 避免 `.accessory` 应用收起最后窗口后仍滞留 `NSApp.isActive == true` 导致下一次外部窗口双击失效
+    private func restorePreviousAppFocusIfNeeded() {
+        let prevPID = previouslyActiveAppPID
+        previouslyActiveAppPID = nil
+
+        guard NSApp.isActive else { return }
+        // 仅检查用户可见且可获焦的真实窗口（设置窗、更新窗等），排除 NSStatusBarWindow 与无焦点浮标面板
+        let hasOtherVisibleWindow = NSApp.windows.contains { window in
+            window.isVisible
+                && window !== panel
+                && window.canBecomeKey
+                && window.level.rawValue < NSWindow.Level.statusBar.rawValue
+        }
+        guard !hasOtherVisibleWindow else { return }
+
+        if let prevPID,
+           prevPID != ProcessInfo.processInfo.processIdentifier,
+           let prev = NSRunningApplication(processIdentifier: prevPID),
+           !prev.isTerminated {
+            prev.activate(options: [])
+        } else {
+            NSApp.hide(nil)
         }
     }
 
@@ -154,14 +184,14 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.delegate = self
-        panel.onEscapeKey = { [weak self] in self?.hide() }
+        panel.onEscapeKey = { [weak self] in self?.hide(restorePreviousApp: true) }
 
         let rootView = TranslatorPopoverView(
             viewModel: viewModel,
             settings: settings,
             panelState: panelState,
             onOpenSettings: { [weak self] in self?.onOpenSettings?() },
-            onClose: { [weak self] in self?.hide() },
+            onClose: { [weak self] in self?.hide(restorePreviousApp: true) },
             onContentHeightChange: { [weak self] in self?.resizePanelKeepingTopEdge(toHeight: $0) }
         )
 
@@ -225,6 +255,11 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         let expectedGen = visibilityGeneration
 
         if !panel.isVisible { panel.alphaValue = 0 }
+
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            previouslyActiveAppPID = front.processIdentifier
+        }
 
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)

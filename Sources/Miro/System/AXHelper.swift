@@ -15,18 +15,40 @@ enum AXHelper {
 
     private static let systemWide = AXUIElementCreateSystemWide()
     private static var enhancedAppIdentities = Set<EnhancedAppIdentity>()
+    private static var nonEnhancedAppIdentities = Set<EnhancedAppIdentity>()
     private static var terminationObserver: NSObjectProtocol?
 
-    /// 支持通过 AXEnhancedUserInterface / AXManualAccessibility 暴露完整无障碍选区的浏览器与 Electron/WebView 应用
-    private static let enhancedAXBundlePrefixes: [String] = [
-        "com.google.Chrome", "org.chromium", "company.thebrowser",
+    /// 已知浏览器及 Electron/Chromium 应用包名前缀；同时辅以运行时 Frameworks 自动探测，避免漏掉新应用（原生 WebKit Safari 无需开启）
+    nonisolated private static let enhancedAXBundlePrefixes: [String] = [
+        "com.google.Chrome", "com.google.antigravity", "com.google.GeminiMacOS",
+        "org.chromium", "company.thebrowser",
         "com.microsoft.edgemac", "com.brave.Browser", "com.vivaldi.Vivaldi",
-        "com.operasoftware.Opera", "org.mozilla.firefox", "app.zen-browser",
-        "com.kagi.kagimacOS", "com.openai.atlas", "ai.perplexity.comet",
-        "com.microsoft.VSCode", "com.todesktop", "com.electron",
+        "com.operasoftware.Opera", "com.mozilla.firefox", "org.mozilla.firefox",
+        "app.zen-browser", "com.kagi.kagimacOS", "com.openai.atlas", "com.openai.chat",
+        "ai.perplexity.comet", "com.anthropic.claudefordesktop",
+        "com.microsoft.VSCode", "com.todesktop", "com.electron", "com.cursor", "com.trae",
+        "com.tinyspeck.slackmacgap", "com.hnc.Discord", "com.figma.Desktop", "com.linear",
         "md.obsidian", "notion.id", "com.larksuite", "com.bytedance.feishu",
         "com.tencent.xinWeChat", "dev.zed.Zed", "com.exafunction", "ego-browser", "com.ego"
     ]
+
+    nonisolated static func isLikelyChromiumOrElectronBundle(
+        bundleID: String?,
+        frameworkNames: [String] = []
+    ) -> Bool {
+        if let bundleID, !bundleID.isEmpty {
+            if enhancedAXBundlePrefixes.contains(where: { bundleID.localizedCaseInsensitiveContains($0) }) {
+                return true
+            }
+        }
+        return frameworkNames.contains { name in
+            let lower = name.lowercased()
+            return lower == "electron framework.framework"
+                || lower == "chromium embedded framework.framework"
+                || lower.contains("helper (renderer)")
+                || lower.contains("chromium framework")
+        }
+    }
 
     private static func asAXUIElement(_ ref: CFTypeRef?) -> AXUIElement? {
         guard let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
@@ -46,6 +68,7 @@ enum AXHelper {
             let terminatedPID = app.processIdentifier
             MainActor.assumeIsolated {
                 enhancedAppIdentities = enhancedAppIdentities.filter { $0.pid != terminatedPID }
+                nonEnhancedAppIdentities = nonEnhancedAppIdentities.filter { $0.pid != terminatedPID }
             }
         }
     }
@@ -63,6 +86,13 @@ enum AXHelper {
             return nil
         }
         return hitRef
+    }
+
+    static func pidAtPosition(_ cocoaPoint: NSPoint) -> pid_t? {
+        guard let element = elementAtPosition(cocoaPoint) else { return nil }
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(element, &pid) == .success, pid > 0 else { return nil }
+        return pid
     }
 
     static func focusedElement(for app: NSRunningApplication? = nil) -> AXUIElement? {
@@ -125,26 +155,61 @@ enum AXHelper {
         return nil
     }
 
-    static func extractSelectedTextWalkingUp(from startElement: AXUIElement, maxDepth: Int = 12) -> String? {
+    static func extractSelectedTextWalkingUp(from startElement: AXUIElement, maxDepth: Int = 28) -> String? {
         var current: AXUIElement? = startElement
         for _ in 0..<maxDepth {
             guard let element = current else { break }
             if let text = copySelectedText(from: element) {
                 return text
             }
+            if let role = copyStringAttribute(kAXRoleAttribute, from: element),
+               role == "AXWindow" || role == "AXApplication" {
+                break
+            }
             current = copyParent(of: element)
         }
         return nil
     }
 
-    static func ensureEnhancedAccessibility(for app: NSRunningApplication) {
+    private static func frameworkEntryNames(for app: NSRunningApplication) -> [String] {
+        guard let bundleURL = app.bundleURL else { return [] }
+        let frameworksURL = bundleURL
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("Frameworks", isDirectory: true)
+        return (try? FileManager.default.contentsOfDirectory(atPath: frameworksURL.path)) ?? []
+    }
+
+    /// 预热当前已打开的所有浏览器/Electron 应用，确保即使目标窗口在 Miro 启动前已打开，首次双击即可直读 AX 选区
+    static func warmRunningEnhancedApps() {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        for app in NSWorkspace.shared.runningApplications {
+            guard app.processIdentifier != ownPID,
+                  app.activationPolicy == .regular else { continue }
+            _ = ensureEnhancedAccessibility(for: app)
+        }
+    }
+
+    /// 返回值表示本次调用是否为该进程首次开启增强无障碍属性（Chromium/Electron 首次建树需要约 120ms）
+    @discardableResult
+    static func ensureEnhancedAccessibility(for app: NSRunningApplication) -> Bool {
         installTerminationObserverIfNeeded()
 
         let identity = EnhancedAppIdentity(app: app)
         guard !enhancedAppIdentities.contains(identity),
-              let bundleID = app.bundleIdentifier,
-              enhancedAXBundlePrefixes.contains(where: { bundleID.localizedCaseInsensitiveContains($0) }) else {
-            return
+              !nonEnhancedAppIdentities.contains(identity) else {
+            return false
+        }
+
+        let bundleID = app.bundleIdentifier
+        let isEligible = isLikelyChromiumOrElectronBundle(bundleID: bundleID)
+            || isLikelyChromiumOrElectronBundle(bundleID: nil, frameworkNames: frameworkEntryNames(for: app))
+
+        guard isEligible else {
+            if nonEnhancedAppIdentities.count > 256 {
+                nonEnhancedAppIdentities.removeAll(keepingCapacity: true)
+            }
+            nonEnhancedAppIdentities.insert(identity)
+            return false
         }
 
         if enhancedAppIdentities.count > 128 {
@@ -160,6 +225,8 @@ enum AXHelper {
         let manualStatus = AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         if enhancedStatus == .success || manualStatus == .success {
             enhancedAppIdentities.insert(identity)
+            return true
         }
+        return false
     }
 }
